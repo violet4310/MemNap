@@ -18,61 +18,57 @@ struct SettingsView: View {
     private var totalRAMGB: Double { max(4.0, controller.system.totalRAMGB) }
 
     var body: some View {
-        ZStack {
-            ThemedCanvasBackground(palette: palette)
-
-            VStack(spacing: 0) {
-                // Top Segmented Tab Bar
-                HStack(spacing: 6) {
-                    ForEach(SettingsTab.allCases, id: \.self) { tab in
-                        let selected = controller.selectedSettingsTab == tab
-                        TactileFXButton(palette: palette) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                controller.selectedSettingsTab = tab
-                            }
-                            if tab == .apps {
-                                controller.refreshInstalledApps()
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: tab == .general ? "slider.horizontal.3" : "square.grid.2x2")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(tab.title)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(selected ? .white : palette.textSecondary)
-                            .background(
-                                Group {
-                                    if selected {
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accentGradient)
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.cardFill)
-                                    }
-                                }
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(palette.cardBorderGradient, lineWidth: 0.75)
-                            )
+        VStack(spacing: 0) {
+            // Top Segmented Tab Bar
+            HStack(spacing: 6) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    let selected = controller.selectedSettingsTab == tab
+                    TactileFXButton(palette: palette) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            controller.selectedSettingsTab = tab
                         }
+                        if tab == .apps {
+                            controller.refreshInstalledApps()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab == .general ? "slider.horizontal.3" : "square.grid.2x2")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(tab.title)
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(selected ? .white : palette.textSecondary)
+                        .background(
+                            Group {
+                                if selected {
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accentGradient)
+                                } else {
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.cardFill)
+                                }
+                            }
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(palette.cardBorderGradient, lineWidth: 0.75)
+                        )
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-
-                if controller.selectedSettingsTab == .general {
-                    generalTabBody
-                } else {
-                    allAppsTabBody
-                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
 
-            ThemeRippleOverlay(theme: controller.config.theme)
+            if controller.selectedSettingsTab == .general {
+                generalTabBody
+            } else {
+                allAppsTabBody
+            }
         }
         .frame(width: 540, height: 640)
+        .background { ThemedCanvasBackground(palette: palette) }
+        .overlay { ThemeRippleOverlay(theme: controller.config.theme) }
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
         .onAppear {

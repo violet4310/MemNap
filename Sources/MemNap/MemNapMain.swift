@@ -25,7 +25,13 @@ final class MemNapAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         installSignalHandlers()
         MainActor.assumeIsolated {
-            PetWindowController.shared.syncVisibility(with: AppController.shared)
+            let controller = AppController.shared
+            PetWindowController.shared.syncVisibility(with: controller)
+            // CRITICAL: Register global mouse monitor strictly AFTER NSApp finishes launching
+            // (registering NSEvent.addGlobalMonitorForEvents before NSApplicationMain breaks mouse delivery on macOS!)
+            DispatchQueue.main.async {
+                controller.startClickToThawIfReady()
+            }
         }
     }
 

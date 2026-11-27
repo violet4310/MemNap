@@ -71,41 +71,37 @@ struct MenuBarView: View {
     }
 
     var body: some View {
-        ZStack {
-            ThemedCanvasBackground(palette: palette)
+        VStack(alignment: .leading, spacing: 10) {
+            topBar
 
-            VStack(alignment: .leading, spacing: 10) {
-                topBar
-
-                if controller.clamshellStatus.residualSleepDisabledDetected {
-                    residualSleepBanner
-                }
-
-                telemetryHeroCard
-
-                if let msg = controller.lastStatusMessage {
-                    statusToast(msg)
-                }
-
-                if !controller.alerts.isEmpty {
-                    alertsSection
-                }
-
-                clamshellCard
-
-                if !controller.frozenRecords.isEmpty {
-                    frozenSection
-                }
-
-                runningAppsCard
-
-                footerBar
+            if controller.clamshellStatus.residualSleepDisabledDetected {
+                residualSleepBanner
             }
-            .padding(13)
 
-            ThemeRippleOverlay(theme: controller.config.theme)
+            telemetryHeroCard
+
+            if let msg = controller.lastStatusMessage {
+                statusToast(msg)
+            }
+
+            if !controller.alerts.isEmpty {
+                alertsSection
+            }
+
+            clamshellCard
+
+            if !controller.frozenRecords.isEmpty {
+                frozenSection
+            }
+
+            runningAppsCard
+
+            footerBar
         }
+        .padding(13)
         .frame(width: 416)
+        .background { ThemedCanvasBackground(palette: palette) }
+        .overlay { ThemeRippleOverlay(theme: controller.config.theme) }
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
     }

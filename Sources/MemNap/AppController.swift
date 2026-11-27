@@ -139,9 +139,12 @@ public final class AppController: ObservableObject {
         }
 
         registerWorkspaceObservers()
-        clickToThawMonitor.start(controller: self)
         startPolling()
         pollNow()
+    }
+
+    public func startClickToThawIfReady() {
+        clickToThawMonitor.start(controller: self)
     }
 
     public func cleanupBeforeExit() {

@@ -125,110 +125,42 @@ extension Color {
     }
 }
 
-// MARK: - Canvas Background
+// MARK: - Canvas Background (Zero-CPU Editorial 2D Art Backdrop)
 
 struct ThemedCanvasBackground: View {
     let palette: ThemePalette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isWindowVisible = false
 
     var body: some View {
+        let radiant = palette.theme == .radiant
         ZStack {
-            LinearGradient(colors: [palette.canvasTop, palette.canvasBottom], startPoint: .top, endPoint: .bottom)
-            if reduceMotion || !isWindowVisible {
-                aura(t: 0)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
-                    aura(t: context.date.timeIntervalSinceReferenceDate)
-                }
-            }
-            if palette.theme == .radiant { MicroDotGrid() } else { SilkSheen() }
-            WindowVisibilityProbe { visible in
-                if isWindowVisible != visible { isWindowVisible = visible }
-            }
+            LinearGradient(
+                colors: [palette.canvasTop, palette.canvasBottom],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            // Crisp static 2D ambient light blooms — luxury visual depth with 0.0% idle CPU & minimal RAM
+            RadialGradient(
+                colors: [palette.auraPrimary.opacity(radiant ? 0.24 : 0.34), palette.auraPrimary.opacity(radiant ? 0.07 : 0.10), .clear],
+                center: UnitPoint(x: 0.14, y: 0.08),
+                startRadius: 0,
+                endRadius: 340
+            )
+            RadialGradient(
+                colors: [palette.auraSecondary.opacity(radiant ? 0.20 : 0.28), palette.auraSecondary.opacity(radiant ? 0.06 : 0.08), .clear],
+                center: UnitPoint(x: 0.90, y: 0.34),
+                startRadius: 0,
+                endRadius: 310
+            )
+            RadialGradient(
+                colors: [palette.auraTertiary.opacity(radiant ? 0.12 : 0.45), .clear],
+                center: UnitPoint(x: 0.48, y: 0.96),
+                startRadius: 0,
+                endRadius: 290
+            )
+            if radiant { MicroDotGrid() } else { SilkSheen() }
         }
-        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private func aura(t: Double) -> some View {
-        let radiant = palette.theme == .radiant
-        let s = radiant ? 0.22 : 0.12
-        let base: (Double, Double, Double) = radiant ? (0.30, 0.24, 0.15) : (0.45, 0.38, 0.65)
-        let breath = 0.85 + 0.15 * sin(t * s * 1.6)
-        return GeometryReader { geo in
-            let r = max(geo.size.width, geo.size.height)
-            ZStack {
-                wash(palette.auraPrimary, x: 0.18 + 0.08 * sin(t * s), y: 0.12 + 0.06 * cos(t * s * 0.8),
-                     radius: r * 0.78, opacity: base.0 * breath)
-                wash(palette.auraSecondary, x: 0.86 + 0.07 * cos(t * s * 0.9), y: 0.38 + 0.08 * sin(t * s * 0.7),
-                     radius: r * 0.72, opacity: base.1 * (1.7 - breath))
-                wash(palette.auraTertiary, x: 0.45 + 0.1 * sin(t * s * 0.6), y: 0.95 + 0.05 * cos(t * s),
-                     radius: r * 0.68, opacity: base.2 * breath)
-            }
-        }
-    }
-
-    private func wash(_ color: Color, x: Double, y: Double, radius: CGFloat, opacity: Double) -> some View {
-        RadialGradient(
-            colors: [color.opacity(opacity), color.opacity(opacity * 0.35), .clear],
-            center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: radius
-        )
-    }
-}
-
-private struct WindowVisibilityProbe: NSViewRepresentable {
-    var onChange: (Bool) -> Void
-
-    final class ProbeView: NSView {
-        var onChange: (Bool) -> Void = { _ in }
-        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            clearObservers()
-            guard let win = window else {
-                onChange(false)
-                return
-            }
-            report(win)
-            let nc = NotificationCenter.default
-            observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main) { [weak self, weak win] _ in
-                MainActor.assumeIsolated {
-                    guard let self, let win else { return }
-                    self.report(win)
-                }
-            })
-            observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: win, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.onChange(false) }
-            })
-        }
-
-        private func report(_ win: NSWindow) {
-            let visible = win.isVisible && win.occlusionState.contains(.visible)
-            onChange(visible)
-        }
-
-        nonisolated private func clearObservers() {
-            let nc = NotificationCenter.default
-            observers.forEach { nc.removeObserver($0) }
-            observers.removeAll()
-        }
-
-        deinit { clearObservers() }
-    }
-
-    func makeNSView(context: Context) -> ProbeView {
-        let v = ProbeView()
-        v.onChange = onChange
-        return v
-    }
-
-    func updateNSView(_ nsView: ProbeView, context: Context) {
-        nsView.onChange = onChange
     }
 }
 
@@ -274,7 +206,6 @@ struct GlassCardModifier: ViewModifier {
     let padding: CGFloat
 
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -284,15 +215,21 @@ struct GlassCardModifier: ViewModifier {
             .background {
                 shape.fill(hovering ? palette.cardHoverFill : palette.cardFill)
                     .overlay {
-                        shape.fill(LinearGradient(colors: [.white.opacity(palette.theme == .radiant ? 0.05 : 0.25), .clear],
+                        shape.fill(LinearGradient(colors: [.white.opacity(palette.theme == .radiant ? 0.055 : 0.28), .clear],
                                                   startPoint: .top, endPoint: .center))
                     }
             }
-            .overlay { shape.strokeBorder(palette.cardBorderGradient, lineWidth: 0.75) }
-            .shadow(color: palette.cardShadow.opacity(hovering ? 1 : 0.65), radius: hovering ? 12 : 6, y: hovering ? 5 : 2)
-            .offset(y: hovering && !reduceMotion ? -1 : 0)
+            .overlay {
+                shape.strokeBorder(
+                    hovering
+                        ? LinearGradient(colors: [palette.accentPrimary.opacity(0.45), palette.cardBorderBottom], startPoint: .top, endPoint: .bottom)
+                        : palette.cardBorderGradient,
+                    lineWidth: 0.75
+                )
+            }
+            .shadow(color: palette.cardShadow.opacity(0.55), radius: 5, y: 2)
             .onHover { inside in
-                withAnimation(.easeOut(duration: 0.2)) { hovering = inside }
+                withAnimation(.easeOut(duration: 0.14)) { hovering = inside }
             }
     }
 }

@@ -148,9 +148,6 @@ struct OrbitalTelemetryRing: View {
     private let palette: ThemePalette
     private let size: CGFloat
 
-    @State private var breathe = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     init(fraction: Double, pressure: MemoryPressureLevel, palette: ThemePalette, size: CGFloat = 68) {
         self.fraction = fraction
         self.pressure = pressure
@@ -205,8 +202,6 @@ struct OrbitalTelemetryRing: View {
         let color = palette.pressureColor(pressure)
         Circle()
             .fill(RadialGradient(colors: [color.opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: size * 0.6))
-            .scaleEffect(breathe ? 1.08 : 0.96)
-            .opacity(breathe ? 1 : 0.6)
         Circle().stroke(palette.ringTrack, lineWidth: line * 0.7)
         Circle()
             .stroke(palette.textTertiary.opacity(0.28), lineWidth: 0.5)
