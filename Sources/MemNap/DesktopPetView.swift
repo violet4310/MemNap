@@ -40,19 +40,64 @@ struct DesktopPetView: View {
     private var radiant: Bool { if case .radiant = controller.config.theme { true } else { false } }
     private var sleeping: Bool { !controller.frozenRecords.isEmpty }
     private var stressed: Bool { if case .normal = controller.system.pressure { false } else { true } }
-    private var needsActiveTimeline: Bool {
-        !reduceMotion && (burstStart != nil || sleeping || controller.clamshellStatus.active)
-    }
 
     var body: some View {
-        Group {
-            if needsActiveTimeline {
-                let interval = burstStart != nil ? (1.0 / 30.0) : (1.0 / 12.0)
-                TimelineView(.animation(minimumInterval: interval)) { ctx in
-                    stage(now: ctx.date, t: ctx.date.timeIntervalSinceReferenceDate)
+        // Stable permanent ZStack: NEVER wrap the interactive pet inside `if/else TimelineView`
+        // so clicking NEVER tears down the view subtree or cancels animations/gestures!
+        ZStack {
+            // 1) Isolated click-burst particles (TimelineView runs ONLY for 0.9s after click, zero hit-testing)
+            if !reduceMotion, let start = burstStart {
+                PetBurstLayer(start: start, radiant: radiant)
+                    .position(petCenter)
+                    .allowsHitTesting(false)
+            }
+
+            // 2) Interactive Pet body (zero-CPU GPU CoreAnimation breathing when idle)
+            petView
+                .position(petCenter)
+
+            // 3) Isolated Zzz floating layer (zero hit-testing)
+            if sleeping && !isDragging {
+                PetZzzLayer(color: palette.frozenFg, reduceMotion: reduceMotion)
+                    .position(petCenter)
+                    .allowsHitTesting(false)
+            }
+
+            // 4) Isolated orbiting moon layer for active Clamshell mode (zero hit-testing)
+            if controller.clamshellStatus.active {
+                PetMoonLayer(
+                    center: petCenter,
+                    color: palette.clamshellFg,
+                    radiant: radiant,
+                    reduceMotion: reduceMotion
+                )
+                .allowsHitTesting(false)
+            }
+
+            // 5) Unread alert dot on pet's top-right when bubble is hidden
+            if bubbleMode == .hidden && (!controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected) {
+                Circle()
+                    .fill(palette.alertFg)
+                    .frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    .shadow(color: palette.alertFg.opacity(0.8), radius: 4)
+                    .position(x: petCenter.x + 28, y: petCenter.y - 34)
+                    .allowsHitTesting(false)
+            }
+
+            // 6) Floating Speech Bubble strictly positioned in the upper zone (NEVER overlaps pet hitbox!)
+            if bubbleMode != .hidden {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    bubbleCard
+                        .onHover { inside in
+                            hoveringBubble = inside
+                            if !inside { bubbleToken += 1 }
+                        }
                 }
-            } else {
-                stage(now: Date(), t: 0)
+                .frame(width: 268, height: 158, alignment: .bottom)
+                .position(x: canvas.width / 2, y: 84)
+                .transition(.scale(scale: 0.72, anchor: .bottom).combined(with: .opacity))
             }
         }
         .frame(width: canvas.width, height: canvas.height)
@@ -65,7 +110,10 @@ struct DesktopPetView: View {
         .onChange(of: controller.latestPetPopup?.id) { _, _ in
             guard let evt = controller.latestPetPopup else { return }
             bounce(evt.kind == .alert ? .jump : .hop)
-            if evt.kind == .alert { burstStart = Date(); scheduleBurstClear() }
+            if evt.kind == .alert {
+                burstStart = Date()
+                scheduleBurstClear()
+            }
             withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
                 bubbleMode = .popup(evt)
             }
@@ -77,41 +125,6 @@ struct DesktopPetView: View {
         .task(id: bubbleToken) { await bubbleTimeout() }
     }
 
-    private func stage(now: Date, t: Double) -> some View {
-        ZStack {
-            burst(now: now).position(petCenter)
-            pet(t: t).position(petCenter)
-            if sleeping && !isDragging { zzz(t: t).position(petCenter) }
-            if controller.clamshellStatus.active { moon(t: t) }
-
-            // Unread alert badge dot on pet's top-right when bubble is hidden
-            if bubbleMode == .hidden && (!controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected) {
-                Circle()
-                    .fill(palette.alertFg)
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                    .shadow(color: palette.alertFg.opacity(0.8), radius: 4)
-                    .position(x: petCenter.x + 28, y: petCenter.y - 34)
-                    .allowsHitTesting(false)
-            }
-
-            // Floating Speech Bubble anchored cleanly above Nappy
-            if bubbleMode != .hidden {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 4)
-                    bubbleCard
-                        .onHover { inside in
-                            hoveringBubble = inside
-                            if !inside { bubbleToken += 1 }
-                        }
-                    Color.clear.frame(height: 112).allowsHitTesting(false)
-                }
-                .padding(.horizontal, 10)
-                .transition(.scale(scale: 0.72, anchor: .bottom).combined(with: .opacity))
-            }
-        }
-    }
-
     // MARK: - Smart Speech Bubble (Auto-Popups & Click-to-Recall Hub)
 
     @ViewBuilder
@@ -121,10 +134,8 @@ struct DesktopPetView: View {
             switch bubbleMode {
             case .hidden:
                 EmptyView()
-
             case .popup(let evt):
                 popupContent(evt)
-
             case .hub:
                 hubContent
             }
@@ -135,10 +146,10 @@ struct DesktopPetView: View {
         .background {
             ZStack {
                 shape.fill(.ultraThinMaterial)
-                shape.fill(radiant ? Color(hex: 0x0D1122, opacity: 0.86) : Color(hex: 0xFAF8F4, opacity: 0.94))
+                shape.fill(radiant ? Color(hex: 0x0D1122, opacity: 0.88) : Color(hex: 0xFAF8F4, opacity: 0.95))
             }
         }
-        .overlay(shape.strokeBorder(palette.accentPrimary.opacity(0.42), lineWidth: 0.85))
+        .overlay(shape.strokeBorder(palette.accentPrimary.opacity(0.45), lineWidth: 0.85))
         .shadow(color: .black.opacity(radiant ? 0.36 : 0.14), radius: 10, y: 4)
         .preferredColorScheme(palette.colorScheme)
     }
@@ -185,7 +196,7 @@ struct DesktopPetView: View {
                         withAnimation { bubbleMode = .hidden }
                     }
                     Spacer()
-                    hudButton("详情", icon: "macwindow", tint: palette.accentPrimary) {
+                    hudButton("主界面", icon: "macwindow", tint: palette.accentPrimary) {
                         AppWindowRouter.shared.openDashboard(controller: controller)
                     }
                 }
@@ -203,7 +214,6 @@ struct DesktopPetView: View {
         let pct = s.totalRAMGB > 0 ? Int((s.usedRAMGB / s.totalRAMGB * 100).rounded()) : 0
 
         return VStack(alignment: .leading, spacing: 6) {
-            // 1) System telemetry header
             HStack(spacing: 5) {
                 Circle().fill(palette.pressureColor(s.pressure)).frame(width: 6.5, height: 6.5)
                 Text("RAM \(pct)% · Swap \(s.swapUsedGB, format: .number.precision(.fractionLength(1)))G")
@@ -219,7 +229,6 @@ struct DesktopPetView: View {
                 }
             }
 
-            // 2) Active Clamshell Countdown OR Residual Warning
             if controller.clamshellStatus.active {
                 HStack(spacing: 5) {
                     Image(systemName: "moon.zzz.fill")
@@ -252,7 +261,6 @@ struct DesktopPetView: View {
                 .background(palette.alertBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            // 3) Active Alert recall (so dismissed auto-popups are always visible again on click!)
             if let alert = controller.alerts.first {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
@@ -285,7 +293,6 @@ struct DesktopPetView: View {
                 .background(palette.alertBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            // 4) Quick Actions Row
             HStack(spacing: 5) {
                 hudButton("冻结后台", icon: "snowflake", tint: palette.frozenFg) { _ = controller.freezeEligibleNow() }
                 hudButton("全唤醒", icon: "sun.max.fill", tint: palette.accentPrimary) { controller.thawAll() }
@@ -335,9 +342,10 @@ struct DesktopPetView: View {
 
     // MARK: - Pet Character
 
-    private func pet(t: Double) -> some View {
+    private var petView: some View {
         let breathe: Double = reduceMotion ? 0 : (breathingUp ? 1.0 : -1.0)
         let floatY = radiant ? 2.6 * breathe - 2 : 1.5 * breathe
+
         return ZStack {
             Ellipse()
                 .fill(RadialGradient(colors: [shadowTint, shadowTint.opacity(0)], center: .center, startRadius: 0, endRadius: 26))
@@ -345,14 +353,14 @@ struct DesktopPetView: View {
                 .scaleEffect(1 - 0.06 * breathe)
                 .offset(y: 37)
             ZStack {
-                if radiant { radiantBody(t: t) } else { sereneBody(t: t) }
+                if radiant { radiantBody(breathe: breathe) } else { sereneBody(breathe: breathe) }
                 face(gaze: isDragging || sleeping || reduceMotion ? .zero : gazeOffset).offset(y: 4)
                 if stressed {
                     SweatDrop()
                         .fill(LinearGradient(colors: [.white, Color(red: 0.55, green: 0.82, blue: 1)], startPoint: .top, endPoint: .bottom))
                         .overlay(SweatDrop().stroke(Color.white.opacity(0.7), lineWidth: 0.5))
                         .frame(width: 6, height: 9)
-                        .offset(x: 25, y: -17 + sin(t * 3.5) * 1.2)
+                        .offset(x: 25, y: -17 + breathe * 1.2)
                 }
             }
             .frame(width: 64, height: 66)
@@ -393,7 +401,7 @@ struct DesktopPetView: View {
 
     private var shadowTint: Color { radiant ? Color.napCyan.opacity(0.32) : Color.black.opacity(0.14) }
 
-    private func radiantBody(t: Double) -> some View {
+    private func radiantBody(breathe: Double) -> some View {
         ZStack {
             Capsule()
                 .fill(LinearGradient(colors: [.napCyan.opacity(0.9), .napViolet.opacity(0.3)], startPoint: .top, endPoint: .bottom))
@@ -402,13 +410,13 @@ struct DesktopPetView: View {
                 .fill(RadialGradient(colors: [.white, .napCyan], center: .center, startRadius: 0, endRadius: 4))
                 .frame(width: 7, height: 7)
                 .shadow(color: .napCyan, radius: 4)
-                .offset(y: -45 + sin(t * 3) * 1.6)
+                .offset(y: -45 + breathe * 1.4)
             MochiShape()
                 .fill(RadialGradient(colors: [Color(red: 0.8, green: 0.98, blue: 1), .napCyan, .napViolet, Color(red: 0.36, green: 0.24, blue: 0.82)],
                                      center: UnitPoint(x: 0.36, y: 0.3), startRadius: 1, endRadius: 64))
                 .overlay(MochiShape().stroke(LinearGradient(colors: [.white.opacity(0.85), .napViolet.opacity(0.25)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                 .shadow(color: .napViolet.opacity(0.45), radius: 12, y: 2)
-                .shadow(color: .napCyan.opacity(0.3 + 0.15 * sin(t * 2.2)), radius: 6)
+                .shadow(color: .napCyan.opacity(0.35 + 0.12 * breathe), radius: 6)
             GlossArc()
                 .stroke(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0)], startPoint: .leading, endPoint: .trailing),
                         style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
@@ -417,7 +425,7 @@ struct DesktopPetView: View {
         }
     }
 
-    private func sereneBody(t: Double) -> some View {
+    private func sereneBody(breathe: Double) -> some View {
         ZStack {
             ZStack {
                 Capsule().fill(Color.napSage).frame(width: 1.4, height: 7).offset(y: 3)
@@ -429,7 +437,7 @@ struct DesktopPetView: View {
                         .offset(x: 5 * side, y: -1)
                 }
             }
-            .rotationEffect(.degrees(sin(t * 1.6) * 6), anchor: .bottom)
+            .rotationEffect(.degrees(breathe * 5), anchor: .bottom)
             .offset(y: -37)
             MochiShape()
                 .fill(LinearGradient(colors: [.napCream, .napCreamDeep], startPoint: .top, endPoint: .bottom))
@@ -494,63 +502,7 @@ struct DesktopPetView: View {
         return CGSize(width: dx * k, height: dy * k)
     }
 
-    // MARK: - Effects
-
-    @ViewBuilder private func burst(now: Date) -> some View {
-        if !reduceMotion, let start = burstStart, case let p = now.timeIntervalSince(start) / 0.9, p >= 0, p < 1 {
-            let e = 1 - pow(1 - p, 3)
-            if radiant {
-                ZStack {
-                    Circle().stroke(Color.napCyan.opacity(0.8 * (1 - p)), lineWidth: 2.5 * (1 - p) + 0.3)
-                        .frame(width: 30 + 90 * e, height: 30 + 90 * e)
-                    ForEach(0..<10, id: \.self) { i in
-                        let a = Double(i) / 10 * .pi * 2 + 0.35
-                        let r = (16 + 40 * e) * (i.isMultiple(of: 2) ? 1 : 0.78)
-                        let c = [Color.napCyan, .napViolet, .napMagenta][i % 3]
-                        Circle().fill(c).frame(width: 5 * (1 - p) + 1.5, height: 5 * (1 - p) + 1.5)
-                            .shadow(color: c, radius: 4)
-                            .offset(x: cos(a) * r, y: sin(a) * r)
-                            .opacity(1 - p * p)
-                    }
-                }
-            } else {
-                ZStack {
-                    ForEach(0..<2, id: \.self) { k in
-                        let q = min(max((p - Double(k) * 0.22) / 0.78, 0), 1)
-                        Ellipse().stroke(Color.napSage.opacity((1 - q) * 0.75), lineWidth: 1.3)
-                            .frame(width: 40 + 90 * q, height: (40 + 90 * q) * 0.3)
-                    }
-                }
-                .offset(y: 37)
-            }
-        }
-    }
-
-    private func zzz(t: Double) -> some View {
-        ZStack {
-            ForEach(0..<3, id: \.self) { i in
-                let ph = ((reduceMotion ? 0.45 : t * 0.38) + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                Text(i == 2 ? "Z" : "z")
-                    .font(.system(size: 8 + ph * 7, weight: .heavy, design: .rounded))
-                    .foregroundStyle(palette.frozenFg)
-                    .offset(x: 22 + ph * 14 + sin(ph * 6) * 2, y: -38 - ph * 34)
-                    .opacity(sin(ph * .pi))
-            }
-        }
-    }
-
-    private func moon(t: Double) -> some View {
-        let a = t * 1.05
-        return Image(systemName: "moon.fill")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(palette.clamshellFg)
-            .rotationEffect(.degrees(-20 + sin(a) * 12))
-            .shadow(color: radiant ? .napCyan : .white, radius: 4)
-            .scaleEffect(0.88 + 0.12 * sin(a))
-            .position(x: petCenter.x + cos(a) * 34, y: petCenter.y - 52 + sin(a) * 6)
-    }
-
-    // MARK: - Context Menu (Direct Jump to MemNap Dashboard & All-Apps Settings)
+    // MARK: - Context Menu
 
     @ViewBuilder private var menu: some View {
         Button {
@@ -692,6 +644,88 @@ struct DesktopPetView: View {
 
     private func nap(_ seconds: Double) async -> Bool {
         (try? await Task.sleep(for: .seconds(seconds))) != nil
+    }
+}
+
+// MARK: - Isolated Animated Effect Subviews (never unmount the pet!)
+
+private struct PetBurstLayer: View {
+    let start: Date
+    let radiant: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 32.0)) { ctx in
+            let p = ctx.date.timeIntervalSince(start) / 0.9
+            if p >= 0, p < 1 {
+                let e = 1 - pow(1 - p, 3)
+                if radiant {
+                    ZStack {
+                        Circle().stroke(Color.napCyan.opacity(0.8 * (1 - p)), lineWidth: 2.5 * (1 - p) + 0.3)
+                            .frame(width: 30 + 90 * e, height: 30 + 90 * e)
+                        ForEach(0..<10, id: \.self) { i in
+                            let a = Double(i) / 10 * .pi * 2 + 0.35
+                            let r = (16 + 40 * e) * (i.isMultiple(of: 2) ? 1 : 0.78)
+                            let c = [Color.napCyan, .napViolet, .napMagenta][i % 3]
+                            Circle().fill(c).frame(width: 5 * (1 - p) + 1.5, height: 5 * (1 - p) + 1.5)
+                                .shadow(color: c, radius: 4)
+                                .offset(x: cos(a) * r, y: sin(a) * r)
+                                .opacity(1 - p * p)
+                        }
+                    }
+                } else {
+                    ZStack {
+                        ForEach(0..<2, id: \.self) { k in
+                            let q = min(max((p - Double(k) * 0.22) / 0.78, 0), 1)
+                            Ellipse().stroke(Color.napSage.opacity((1 - q) * 0.75), lineWidth: 1.3)
+                                .frame(width: 40 + 90 * q, height: (40 + 90 * q) * 0.3)
+                        }
+                    }
+                    .offset(y: 37)
+                }
+            }
+        }
+    }
+}
+
+private struct PetZzzLayer: View {
+    let color: Color
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 12.0))) { ctx in
+            let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    let ph = ((reduceMotion ? 0.45 : t * 0.38) + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    Text(i == 2 ? "Z" : "z")
+                        .font(.system(size: 8 + ph * 7, weight: .heavy, design: .rounded))
+                        .foregroundStyle(color)
+                        .offset(x: 22 + ph * 14 + sin(ph * 6) * 2, y: -38 - ph * 34)
+                        .opacity(sin(ph * .pi))
+                }
+            }
+        }
+    }
+}
+
+private struct PetMoonLayer: View {
+    let center: CGPoint
+    let color: Color
+    let radiant: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 12.0))) { ctx in
+            let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
+            let a = t * 1.05
+            Image(systemName: "moon.fill")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(color)
+                .rotationEffect(.degrees(-20 + sin(a) * 12))
+                .shadow(color: radiant ? .napCyan : .white, radius: 4)
+                .scaleEffect(0.88 + 0.12 * sin(a))
+                .position(x: center.x + cos(a) * 34, y: center.y - 52 + sin(a) * 6)
+        }
     }
 }
 
