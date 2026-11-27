@@ -249,28 +249,51 @@ public final class FreezeController: @unchecked Sendable {
     }
 
     /// MUST only be called while BOTH `lock` AND `store.withFrozenStateFileLock` are held.
-    /// Syncs both directions: drops in-memory records resumed externally (e.g. via CLI) and imports externally frozen records.
+    /// Syncs both directions: auto-heals any half-frozen child helpers if a root PID resumed externally,
+    /// drops stale records, and imports externally frozen records.
     private func mergeExternalDiskRecordsHoldingLock(now: TimeInterval) {
         // Expire old tombstones (> 3s)
         recentlyThawed = recentlyThawed.filter { now - $0.value < 3.0 }
 
-        // Prune any in-memory record whose process has already exited or been resumed externally (e.g. `memnap thaw`)
-        recordsByBundle = recordsByBundle.filter { _, rec in
-            guard let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid) else { return false }
-            return live.startTimeSec == rec.rootStartTimeSec && live.isStopped
+        var prunedAny = false
+        var surviving: [String: FrozenAppRecord] = [:]
+        surviving.reserveCapacity(recordsByBundle.count)
+        for (key, rec) in recordsByBundle {
+            if let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid),
+               live.startTimeSec == rec.rootStartTimeSec,
+               live.isStopped {
+                surviving[key] = rec
+            } else {
+                // Root exited or resumed outside MemNap -> immediately SIGCONT any remaining stopped children so
+                // an app can NEVER end up half-awake with zombie-frozen Electron helpers!
+                thawRecord(rec)
+                recentlyThawed[key] = now
+                prunedAny = true
+            }
         }
+        recordsByBundle = surviving
 
         let saved = store.loadFrozenState()
-        guard !saved.records.isEmpty else { return }
         for rec in saved.records {
             let key = rec.bundleId.lowercased()
             if recentlyThawed[key] != nil { continue }
-            if recordsByBundle[key] == nil,
-               let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid),
-               live.startTimeSec == rec.rootStartTimeSec,
-               live.isStopped {
-                recordsByBundle[key] = rec
+            if let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid),
+               live.startTimeSec == rec.rootStartTimeSec {
+                if live.isStopped {
+                    if recordsByBundle[key] == nil {
+                        recordsByBundle[key] = rec
+                    }
+                } else {
+                    // External disk record whose root woke up -> heal any still-stopped children
+                    thawRecord(rec)
+                    recentlyThawed[key] = now
+                    prunedAny = true
+                }
             }
+        }
+
+        if prunedAny {
+            store.saveFrozenState(Array(recordsByBundle.values), now: now)
         }
     }
 

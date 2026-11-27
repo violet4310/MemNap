@@ -95,6 +95,7 @@ struct MemNapTestRunner {
             ("FreezeController lock & tombstone prevents stale disk load from resurrecting thawed app", testFreezeControllerDiskRaceProtection),
             ("3-sample median CPU ignores isolated Electron heartbeat so idle Feishu freezes cleanly", testHeartbeatSmoothingAllowsIdleFeishuFreeze),
             ("active background Agent is protected across 90s LLM thinking pauses via lastBusyAt", testBackgroundAgentProtectedDuringLLMPause),
+            ("FreezeController auto-heals zombie-frozen child helpers if root PID resumes externally", testHalfFrozenChildAutoHealing),
         ]
 
         var passed = 0
@@ -658,5 +659,64 @@ struct MemNapTestRunner {
         let explicitV3JSON = #"{"version": 3, "busyDiskIOBytesPerTick": 262144}"#
         let decodedV3 = try JSONDecoder().decode(MemNapConfig.self, from: Data(explicitV3JSON.utf8))
         try expect(decodedV3.busyDiskIOBytesPerTick == 262_144, "explicit v3 256 KB setting must round-trip faithfully")
+    }
+
+    static func testHalfFrozenChildAutoHealing() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memnap-halfheal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let store = ConfigStore(baseDirectory: tmpDir)
+        let controller = FreezeController(store: store)
+
+        let rootProc = Process()
+        rootProc.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        rootProc.arguments = ["10"]
+        try rootProc.run()
+        defer { rootProc.terminate() }
+
+        let childProc = Process()
+        childProc.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        childProc.arguments = ["10"]
+        try childProc.run()
+        defer { childProc.terminate() }
+        usleep(50_000)
+
+        let rPid = rootProc.processIdentifier
+        let cPid = childProc.processIdentifier
+        guard let rLive = ProcessInspector.readProcessStartTimeAndStopped(rPid),
+              let cLive = ProcessInspector.readProcessStartTimeAndStopped(cPid) else {
+            throw TestFailure(message: "could not inspect spawned sleep processes")
+        }
+
+        let snap = AppSnapshot(
+            bundleId: "com.memnap.test.halfheal",
+            name: "HalfHealApp",
+            rootPid: rPid,
+            rootStartTimeSec: rLive.startTimeSec,
+            members: [
+                ProcessMember(pid: rPid, ppid: getpid(), startTimeSec: rLive.startTimeSec, name: "root", footprintMB: 10, cpuPercent: 0),
+                ProcessMember(pid: cPid, ppid: rPid, startTimeSec: cLive.startTimeSec, name: "helper", footprintMB: 10, cpuPercent: 0),
+            ]
+        )
+
+        let now = Date().timeIntervalSince1970
+        try expect(controller.freeze(app: snap, now: now), "app tree should freeze cleanly")
+        try expect(ProcessInspector.readProcessStartTimeAndStopped(cPid)?.isStopped == true, "child must be SSTOP")
+
+        // Simulate macOS or external tool resuming ONLY the root PID while child remains SSTOP!
+        _ = kill(rPid, SIGCONT)
+        usleep(40_000)
+        try expect(ProcessInspector.readProcessStartTimeAndStopped(rPid)?.isStopped == false, "root should now be running")
+        try expect(ProcessInspector.readProcessStartTimeAndStopped(cPid)?.isStopped == true, "child should still be SSTOP before sync")
+
+        // Sync must auto-heal the orphaned SSTOP child via SIGCONT and drop the stale record!
+        controller.loadRecordsFromDisk(now: now + 0.1)
+        usleep(40_000)
+        try expect(ProcessInspector.readProcessStartTimeAndStopped(cPid)?.isStopped == false,
+                   "half-frozen child helper MUST be auto-healed with SIGCONT when root resumes externally!")
+        try expect(controller.currentRecords().isEmpty, "stale record must be pruned after auto-healing")
+        try expect(store.loadFrozenState().records.isEmpty, "disk state must also be cleaned after auto-healing")
     }
 }

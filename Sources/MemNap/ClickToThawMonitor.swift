@@ -66,21 +66,16 @@ final class ClickToThawMonitor {
     }
 
     /// Off-main-thread snapshot of an app's top menu bar tray icon rects right BEFORE `SIGSTOP`.
-    /// Sets explicit 35ms IPC timeout on EVERY AX element (`appEl`, `extras`, and each `item`) so it never stalls.
+    /// Universal across all multi-process apps: skips obvious non-tray helpers (Renderer/GPU/Crashpad/etc.)
+    /// and scans ALL remaining helpers (not just top 3 by RAM!) with explicit 35ms timeout on every AX element.
     nonisolated static func captureMenuBarItemRects(for app: AppSnapshot) -> [CGRect] {
         guard AXIsProcessTrusted() else { return [] }
         var rects: [CGRect] = []
-        // Inspect root PID + up to 3 prioritized tray/helper PIDs (e.g. Lark Helper)
         var pidsToCheck: [Int32] = [app.rootPid]
-        let helpers = app.members
-            .filter { $0.pid != app.rootPid }
-            .sorted { a, b in
-                let aTray = isLikelyTrayHelper(a.name)
-                let bTray = isLikelyTrayHelper(b.name)
-                if aTray != bTray { return aTray }
-                return a.footprintMB > b.footprintMB
-            }
-        for m in helpers.prefix(3) {
+
+        let nonRoot = app.members.filter { $0.pid != app.rootPid }
+        let primaryHelpers = nonRoot.filter { !isNonTrayWorker($0.name) }
+        for m in primaryHelpers.prefix(16) {
             pidsToCheck.append(m.pid)
         }
 
@@ -122,9 +117,11 @@ final class ClickToThawMonitor {
         return rects
     }
 
-    private nonisolated static func isLikelyTrayHelper(_ name: String) -> Bool {
+    private nonisolated static func isNonTrayWorker(_ name: String) -> Bool {
         let low = name.lowercased()
-        return low.contains("helper") || low.contains("status") || low.contains("menu") || low.contains("agent")
+        return low.contains("renderer") || low.contains("(gpu)") || low.contains("gpu process")
+            || low.contains("crashpad") || low.contains("(plugin)") || low.contains("(utility)")
+            || low.contains("network") || low.contains("storage")
     }
 
     func storeMenuBarItemRects(_ rects: [CGRect], for bundleId: String) {
@@ -276,7 +273,7 @@ final class ClickToThawMonitor {
             AXUIElementGetPid(element, &pid)
             if pid == selfPid { return }
             if pid > 0 {
-                if controller.thawAndActivateIfFrozen(anyPid: pid) {
+                if controller.thawAndActivateIfFrozen(anyPid: pid, reopenWindow: true) {
                     return
                 }
                 // Live responsive app owns this tray icon; double-check exact title/URL only if owned by SystemUIServer/ControlCenter
@@ -288,17 +285,19 @@ final class ClickToThawMonitor {
             }
             let (title, url, _) = extractElementInfo(from: element, maxDepth: 2)
             if title != nil || url != nil {
-                _ = controller.thawAndActivateIfFrozen(matchingTitle: title, appURL: url)
+                _ = controller.thawAndActivateIfFrozen(matchingTitle: title, appURL: url, reopenWindow: true)
             }
             return
         }
 
-        // Step B: Live AX failed or stalled (`.cannotComplete`) — expected when clicking a SIGSTOP'd tray app!
-        // Match ONLY the SINGLE closest cached rect (exact hit first, else tiny <=14pt horizontal drift on same menu bar row).
-        guard err == .cannotComplete else { return }
-        if let bestKey = closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 0)
-            ?? closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 14) {
-            controller.thawAndActivateIfFrozen(bundleId: bestKey)
+        // Step B: Live AX did not resolve an awake item (typical when clicking a SIGSTOP'd tray icon!).
+        // Match ONLY the SINGLE closest cached rect: exact rect hit on any non-success error, plus tiny <=14pt drift on `.cannotComplete`.
+        let exactHit = closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 0)
+        let driftHit = (err == .cannotComplete)
+            ? closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 14)
+            : nil
+        if let bestKey = exactHit ?? driftHit {
+            controller.thawAndActivateIfFrozen(bundleId: bestKey, reopenWindow: true)
         }
     }
 

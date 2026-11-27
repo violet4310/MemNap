@@ -124,8 +124,8 @@
 
 ### 方式一：直接下载安装包（推荐，免编译）
 前往 [**Releases 页面**](https://github.com/violet4310/MemNap/releases/latest) 下载：
-- **`MemNap-v0.2.4-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
-- 或 **`MemNap-v0.2.4-macos-arm64.zip`**（解压即用）
+- **`MemNap-v0.2.5-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
+- 或 **`MemNap-v0.2.5-macos-arm64.zip`**（解压即用）
 
 > **首次打开提示**：本项目为开源自签（Ad-hoc）应用，未购买 Apple 开发者公证；若 macOS 提示“无法验证开发者”，请在 `应用程序` 中右键 `MemNap.app` → 点击「打开」，或在终端执行一次 `xattr -cr /Applications/MemNap.app`。
 
@@ -135,7 +135,7 @@
 git clone https://github.com/violet4310/MemNap.git
 cd MemNap
 
-# 1. 运行全部 18 项单元测试
+# 1. 运行全部 19 项单元测试
 sh scripts/test.sh
 
 # 2. 编译打包 MemNap.app、DMG 安装镜像、ZIP 与 CLI

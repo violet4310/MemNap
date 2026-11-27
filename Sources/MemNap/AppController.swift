@@ -389,43 +389,50 @@ public final class AppController: ObservableObject {
     }
 
     /// Instant thaw + front activation when user clicks a frozen app's cached top menu bar tray icon.
-    public func thawAndActivateIfFrozen(bundleId: String) {
+    public func thawAndActivateIfFrozen(bundleId: String, reopenWindow: Bool = false) {
         guard let rec = freezeController.thawRecord(bundleId: bundleId) else { return }
         clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
-        if let app = NSRunningApplication(processIdentifier: rec.rootPid) {
-            app.unhide()
-            app.activate()
-        }
+        activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
     }
 
     /// Instant thaw + front activation when user clicks directly on a frozen app's visible window or menu bar tray.
     @discardableResult
-    public func thawAndActivateIfFrozen(anyPid: Int32) -> Bool {
+    public func thawAndActivateIfFrozen(anyPid: Int32, reopenWindow: Bool = false) -> Bool {
         guard let rec = freezeController.thaw(anyPid: anyPid) else { return false }
         clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
-        if let app = NSRunningApplication(processIdentifier: rec.rootPid) {
-            app.unhide()
-            app.activate()
-        }
+        activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
         return true
     }
 
     /// Instant thaw + front activation when user clicks a frozen app's Dock or Spotlight icon (matched via Accessibility).
     @discardableResult
-    public func thawAndActivateIfFrozen(matchingTitle title: String?, appURL: URL?) -> Bool {
+    public func thawAndActivateIfFrozen(matchingTitle title: String?, appURL: URL?, reopenWindow: Bool = false) -> Bool {
         guard let rec = freezeController.thaw(matchingTitle: title, appURL: appURL) else { return false }
         clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
-        if let app = NSRunningApplication(processIdentifier: rec.rootPid) {
-            app.unhide()
-            app.activate()
-        }
+        activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
         return true
+    }
+
+    private func activateThawedApp(rootPid: Int32, reopenWindow: Bool) {
+        guard let app = NSRunningApplication(processIdentifier: rootPid) else { return }
+        app.unhide()
+        app.activate()
+        // For top menu bar tray clicks, macOS dropped the click while SIGSTOP'd — dispatch standard `reopen`
+        // 40ms later so apps closed to tray (WeChat / Feishu / QQ) pop their main window open on the 1st click!
+        if reopenWindow, let url = app.bundleURL {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                let cfg = NSWorkspace.OpenConfiguration()
+                cfg.activates = true
+                cfg.createsNewApplicationInstance = false
+                NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in }
+            }
+        }
     }
 
     /// Zero-permission fallback when a left-click strictly inside the Dock strip stalls on a SIGSTOP'd app.
@@ -656,9 +663,14 @@ public final class AppController: ObservableObject {
                 let freezeRef = self.freezeController
                 samplerQueue.async { [weak self] in
                     let rects = ClickToThawMonitor.captureMenuBarItemRects(for: app)
-                    guard freezeRef.freeze(app: app, now: now) else { return }
+                    let frozen = freezeRef.freeze(app: app, now: now)
                     Task { @MainActor [weak self] in
                         guard let self else { return }
+                        if !frozen {
+                            // Back off 2 minutes on EPERM/sandbox freeze failure so we never tight-loop every 10s
+                            self.policyEngine.delayApp(bundleId: app.bundleId, by: 120, now: Date().timeIntervalSince1970)
+                            return
+                        }
                         // Guard against user clicking snooze / disabling / changing tier while async freeze was in flight
                         if !self.config.enabled
                             || self.config.policy(for: app.bundleId) != .freeze
