@@ -170,10 +170,6 @@ struct OrbitalTelemetryRing: View {
         }
         .frame(width: size, height: size)
         .animation(.smooth(duration: 0.6), value: f)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { breathe = true }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Memory usage")
         .accessibilityValue("\(percent) percent")

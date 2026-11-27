@@ -2,34 +2,116 @@ import AppKit
 import MemNapCore
 import SwiftUI
 
-/// Window plumbing injected by `PetWindowController`, so the view never touches `NSPanel` directly.
+/// Window plumbing injected by `PetWindowController`.
 struct PetWindowHooks {
     var frame: @MainActor () -> CGRect?
-    var moveTo: @MainActor (CGPoint) -> Void
-    var commit: @MainActor () -> Void
 }
 
-private enum PetBubbleMode: Equatable {
+enum PetBubbleMode: Equatable {
     case hidden
     case popup(PetPopupEvent)
     case hub
 }
 
+enum PetBounceKind {
+    case jump, hop, land
+    var spec: (lift: CGFloat, squash: CGFloat, stretch: CGFloat, land: CGFloat) {
+        switch self {
+        case .jump: (-28, 0.8, 1.14, 0.86)
+        case .hop: (-12, 0.9, 1.06, 0.93)
+        case .land: (0, 0.82, 1.04, 0.95)
+        }
+    }
+}
+
+/// Reference-type ViewModel owned by `PetWindowController` so native AppKit click/drag/menu
+/// handlers always mutate live state directly without SwiftUI struct closure capture issues.
+@MainActor
+final class PetViewModel: ObservableObject {
+    @Published var isDragging = false
+    @Published var tilt: Double = 0
+    @Published var bounceKind: PetBounceKind = .jump
+    @Published var bounceTrigger = 0
+    @Published var burstStart: Date?
+    @Published var bubbleMode: PetBubbleMode = .hidden
+    @Published var bubbleToken = 0
+    @Published var hoveringBubble = false
+
+    func tap() {
+        bounce(.jump)
+        burstStart = Date()
+        scheduleBurstClear()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+            if bubbleMode == .hub {
+                bubbleMode = .hidden
+            } else {
+                bubbleMode = .hub
+            }
+        }
+        if bubbleMode != .hidden { bubbleToken += 1 }
+    }
+
+    func showPopup(_ evt: PetPopupEvent) {
+        bounce(evt.kind == .alert ? .jump : .hop)
+        if evt.kind == .alert {
+            burstStart = Date()
+            scheduleBurstClear()
+        }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+            bubbleMode = .popup(evt)
+        }
+        bubbleToken += 1
+    }
+
+    func hideBubble() {
+        guard bubbleMode != .hidden else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            bubbleMode = .hidden
+        }
+    }
+
+    func dragBegan() {
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
+            isDragging = true
+            bubbleMode = .hidden
+        }
+    }
+
+    func dragVelocity(_ vx: CGFloat) {
+        tilt = tilt * 0.75 + max(-16, min(16, -vx * 1.8)) * 0.25
+    }
+
+    func dragEnded() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) {
+            isDragging = false
+            tilt = 0
+        }
+        bounce(.land)
+    }
+
+    func bounce(_ kind: PetBounceKind) {
+        bounceKind = kind
+        bounceTrigger += 1
+    }
+
+    private func scheduleBurstClear() {
+        let startStamp = burstStart
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(950))
+            if self?.burstStart == startStamp {
+                self?.burstStart = nil
+            }
+        }
+    }
+}
+
 struct DesktopPetView: View {
     @ObservedObject var controller: AppController
+    @ObservedObject var viewModel: PetViewModel
     let hooks: PetWindowHooks
 
     @State private var blinking = false
-    @State private var breathingUp = false
-    @State private var isDragging = false
-    @State private var tilt: Double = 0
-    @State private var bounceKind: Bounce = .jump
-    @State private var bounceTrigger = 0
-    @State private var burstStart: Date?
     @State private var gazeOffset: CGSize = .zero
-    @State private var bubbleMode: PetBubbleMode = .hidden
-    @State private var bubbleToken = 0
-    @State private var hoveringBubble = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let canvas = CGSize(width: 288, height: 278)
@@ -41,28 +123,28 @@ struct DesktopPetView: View {
     private var stressed: Bool { if case .normal = controller.system.pressure { false } else { true } }
 
     var body: some View {
-        // Stable permanent ZStack: NEVER wrap the interactive pet inside `if/else TimelineView`
-        // so clicking NEVER tears down the view subtree or cancels animations/gestures!
         ZStack {
-            // 1) Isolated click-burst particles (TimelineView runs ONLY for 0.9s after click, zero hit-testing)
-            if !reduceMotion, let start = burstStart {
+            // 1) Isolated click-burst particles (TimelineView runs ONLY for 0.9s after click)
+            if !reduceMotion, let start = viewModel.burstStart {
                 PetBurstLayer(start: start, radiant: radiant)
                     .position(petCenter)
                     .allowsHitTesting(false)
             }
 
-            // 2) Interactive Pet body (zero-CPU GPU CoreAnimation breathing when idle)
+            // 2) Pet body (static zero-CPU idle rendering + crisp keyframe bounce on click/alert;
+            //    native AppKit PetHitSurfaceView sits directly above this rect for guaranteed click/drag/right-click)
             petView
                 .position(petCenter)
+                .allowsHitTesting(false)
 
-            // 3) Isolated Zzz floating layer (zero hit-testing)
-            if sleeping && !isDragging {
+            // 3) Isolated Zzz floating layer when apps are napping
+            if sleeping && !viewModel.isDragging {
                 PetZzzLayer(color: palette.frozenFg, reduceMotion: reduceMotion)
                     .position(petCenter)
                     .allowsHitTesting(false)
             }
 
-            // 4) Isolated orbiting moon layer for active Clamshell mode (zero hit-testing)
+            // 4) Isolated orbiting moon layer for active Clamshell mode
             if controller.clamshellStatus.active {
                 PetMoonLayer(
                     center: petCenter,
@@ -74,7 +156,7 @@ struct DesktopPetView: View {
             }
 
             // 5) Unread alert dot on pet's top-right when bubble is hidden
-            if bubbleMode == .hidden && (!controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected) {
+            if viewModel.bubbleMode == .hidden && (!controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected) {
                 Circle()
                     .fill(palette.alertFg)
                     .frame(width: 10, height: 10)
@@ -84,14 +166,14 @@ struct DesktopPetView: View {
                     .allowsHitTesting(false)
             }
 
-            // 6) Floating Speech Bubble strictly positioned in the upper zone (NEVER overlaps pet hitbox!)
-            if bubbleMode != .hidden {
+            // 6) Floating Speech Bubble strictly in the upper zone (y: 5..163, above PetHitSurfaceView!)
+            if viewModel.bubbleMode != .hidden {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     bubbleCard
                         .onHover { inside in
-                            hoveringBubble = inside
-                            if !inside { bubbleToken += 1 }
+                            viewModel.hoveringBubble = inside
+                            if !inside { viewModel.bubbleToken += 1 }
                         }
                 }
                 .frame(width: 268, height: 158, alignment: .bottom)
@@ -100,28 +182,14 @@ struct DesktopPetView: View {
             }
         }
         .frame(width: canvas.width, height: canvas.height)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                breathingUp = true
-            }
-        }
         .onChange(of: controller.latestPetPopup?.id) { _, _ in
             guard let evt = controller.latestPetPopup else { return }
-            bounce(evt.kind == .alert ? .jump : .hop)
-            if evt.kind == .alert {
-                burstStart = Date()
-                scheduleBurstClear()
-            }
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
-                bubbleMode = .popup(evt)
-            }
-            bubbleToken += 1
+            viewModel.showPopup(evt)
         }
         .task { await blinkLoop() }
         .task { await gazeLoop() }
         .task(id: stressed) { await hopLoop() }
-        .task(id: bubbleToken) { await bubbleTimeout() }
+        .task(id: viewModel.bubbleToken) { await bubbleTimeout() }
     }
 
     // MARK: - Smart Speech Bubble (Auto-Popups & Click-to-Recall Hub)
@@ -130,7 +198,7 @@ struct DesktopPetView: View {
     private var bubbleCard: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
-            switch bubbleMode {
+            switch viewModel.bubbleMode {
             case .hidden:
                 EmptyView()
             case .popup(let evt):
@@ -165,7 +233,7 @@ struct DesktopPetView: View {
                     .lineLimit(2)
                 Spacer(minLength: 2)
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) { bubbleMode = .hidden }
+                    viewModel.hideBubble()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8.5, weight: .bold))
@@ -187,12 +255,12 @@ struct DesktopPetView: View {
                     if alert.suggestRestart {
                         hudButton("温和重启", icon: "arrow.clockwise", tint: palette.alertFg) {
                             controller.restartApp(bundleId: alert.bundleId)
-                            withAnimation { bubbleMode = .hidden }
+                            viewModel.hideBubble()
                         }
                     }
                     hudButton("忽略", icon: "checkmark", tint: palette.textSecondary) {
                         controller.dismissAlert(alert.id)
-                        withAnimation { bubbleMode = .hidden }
+                        viewModel.hideBubble()
                     }
                     Spacer()
                     hudButton("主界面", icon: "macwindow", tint: palette.accentPrimary) {
@@ -202,7 +270,7 @@ struct DesktopPetView: View {
             } else if controller.clamshellStatus.residualSleepDisabledDetected {
                 hudButton("一键恢复正常休眠", icon: "moon.zzz.fill", tint: palette.alertFg) {
                     controller.restoreResidualSleep()
-                    withAnimation { bubbleMode = .hidden }
+                    viewModel.hideBubble()
                 }
             }
         }
@@ -323,8 +391,8 @@ struct DesktopPetView: View {
     private func hudButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button {
             action()
-            bounce(.hop)
-            bubbleToken += 1
+            viewModel.bounce(.hop)
+            viewModel.bubbleToken += 1
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: icon)
@@ -339,36 +407,39 @@ struct DesktopPetView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Pet Character
+    // MARK: - Pet Character (Zero-CPU idle, juicy bounce on tap/alert)
 
     private var petView: some View {
-        let breathe: Double = reduceMotion ? 0 : (breathingUp ? 1.0 : -1.0)
-        let floatY = radiant ? 2.6 * breathe - 2 : 1.5 * breathe
+        ZStack {
+            // Near-invisible 1/255 alpha cushion behind Nappy so WindowServer ALWAYS routes clicks
+            // anywhere on Nappy's body/antenna/edges to our PetHitSurfaceView (zero dead spots!),
+            // while keeping the upper bubble area 100% transparent click-through when hidden.
+            Capsule()
+                .fill(Color.black.opacity(0.004))
+                .frame(width: 84, height: 94)
 
-        return ZStack {
             Ellipse()
                 .fill(RadialGradient(colors: [shadowTint, shadowTint.opacity(0)], center: .center, startRadius: 0, endRadius: 26))
                 .frame(width: 54, height: 10)
-                .scaleEffect(1 - 0.06 * breathe)
                 .offset(y: 37)
+
             ZStack {
-                if radiant { radiantBody(breathe: breathe) } else { sereneBody(breathe: breathe) }
-                face(gaze: isDragging || sleeping || reduceMotion ? .zero : gazeOffset).offset(y: 4)
+                if radiant { radiantBody } else { sereneBody }
+                face(gaze: viewModel.isDragging || sleeping || reduceMotion ? .zero : gazeOffset).offset(y: 4)
                 if stressed {
                     SweatDrop()
                         .fill(LinearGradient(colors: [.white, Color(red: 0.55, green: 0.82, blue: 1)], startPoint: .top, endPoint: .bottom))
                         .overlay(SweatDrop().stroke(Color.white.opacity(0.7), lineWidth: 0.5))
                         .frame(width: 6, height: 9)
-                        .offset(x: 25, y: -17 + breathe * 1.2)
+                        .offset(x: 25, y: -17)
                 }
             }
             .frame(width: 64, height: 66)
-            .scaleEffect(x: 1 - 0.012 * breathe, y: 1 + 0.018 * breathe, anchor: .bottom)
-            .rotationEffect(.degrees(tilt), anchor: .bottom)
-            .keyframeAnimator(initialValue: PetMotion(), trigger: bounceTrigger) { view, m in
+            .rotationEffect(.degrees(viewModel.tilt), anchor: .bottom)
+            .keyframeAnimator(initialValue: PetMotion(), trigger: viewModel.bounceTrigger) { view, m in
                 view.scaleEffect(x: m.sx, y: m.sy, anchor: .bottom).offset(y: m.y)
             } keyframes: { _ in
-                let s = bounceKind.spec
+                let s = viewModel.bounceKind.spec
                 KeyframeTrack(\.y) {
                     LinearKeyframe(0, duration: 0.09)
                     CubicKeyframe(s.lift, duration: 0.2)
@@ -390,39 +461,13 @@ struct DesktopPetView: View {
                     SpringKeyframe(1, duration: 0.28, spring: .bouncy)
                 }
             }
-            .offset(y: floatY)
         }
         .frame(width: 96, height: 100)
-        .overlay {
-            PetMouseSurface(
-                onClick: { tap() },
-                onDragBegan: {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
-                        isDragging = true
-                        bubbleMode = .hidden
-                    }
-                },
-                onDragVelocity: { vx in
-                    tilt = tilt * 0.75 + max(-16, min(16, -vx * 1.8)) * 0.25
-                },
-                onDragEnded: {
-                    hooks.commit()
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) {
-                        isDragging = false
-                        tilt = 0
-                    }
-                    bounce(.land)
-                },
-                onRightClick: { event, view in
-                    popContextMenu(event: event, in: view)
-                }
-            )
-        }
     }
 
     private var shadowTint: Color { radiant ? Color.napCyan.opacity(0.32) : Color.black.opacity(0.14) }
 
-    private func radiantBody(breathe: Double) -> some View {
+    private var radiantBody: some View {
         ZStack {
             Capsule()
                 .fill(LinearGradient(colors: [.napCyan.opacity(0.9), .napViolet.opacity(0.3)], startPoint: .top, endPoint: .bottom))
@@ -431,13 +476,13 @@ struct DesktopPetView: View {
                 .fill(RadialGradient(colors: [.white, .napCyan], center: .center, startRadius: 0, endRadius: 4))
                 .frame(width: 7, height: 7)
                 .shadow(color: .napCyan, radius: 4)
-                .offset(y: -45 + breathe * 1.4)
+                .offset(y: -45)
             MochiShape()
                 .fill(RadialGradient(colors: [Color(red: 0.8, green: 0.98, blue: 1), .napCyan, .napViolet, Color(red: 0.36, green: 0.24, blue: 0.82)],
                                      center: UnitPoint(x: 0.36, y: 0.3), startRadius: 1, endRadius: 64))
                 .overlay(MochiShape().stroke(LinearGradient(colors: [.white.opacity(0.85), .napViolet.opacity(0.25)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                 .shadow(color: .napViolet.opacity(0.45), radius: 12, y: 2)
-                .shadow(color: .napCyan.opacity(0.35 + 0.12 * breathe), radius: 6)
+                .shadow(color: .napCyan.opacity(0.38), radius: 6)
             GlossArc()
                 .stroke(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0)], startPoint: .leading, endPoint: .trailing),
                         style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
@@ -446,7 +491,7 @@ struct DesktopPetView: View {
         }
     }
 
-    private func sereneBody(breathe: Double) -> some View {
+    private var sereneBody: some View {
         ZStack {
             ZStack {
                 Capsule().fill(Color.napSage).frame(width: 1.4, height: 7).offset(y: 3)
@@ -458,7 +503,6 @@ struct DesktopPetView: View {
                         .offset(x: 5 * side, y: -1)
                 }
             }
-            .rotationEffect(.degrees(breathe * 5), anchor: .bottom)
             .offset(y: -37)
             MochiShape()
                 .fill(LinearGradient(colors: [.napCream, .napCreamDeep], startPoint: .top, endPoint: .bottom))
@@ -486,7 +530,7 @@ struct DesktopPetView: View {
                     .frame(width: stressed ? 14 : 11, height: stressed ? 8 : 6)
                     .offset(x: x, y: 5)
             }
-            if stressed || isDragging {
+            if stressed || viewModel.isDragging {
                 Ellipse().fill(ink.opacity(0.85)).frame(width: 4, height: 3.6).offset(y: 6)
             } else {
                 SmileArc().stroke(ink.opacity(0.85), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
@@ -496,7 +540,7 @@ struct DesktopPetView: View {
     }
 
     @ViewBuilder private func eye(left: Bool, ink: Color) -> some View {
-        if isDragging {
+        if viewModel.isDragging {
             Chevron(pointsRight: left)
                 .stroke(ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .frame(width: 5.5, height: 8)
@@ -523,93 +567,10 @@ struct DesktopPetView: View {
         return CGSize(width: dx * k, height: dy * k)
     }
 
-    // MARK: - Native AppKit Context Menu (guaranteed on borderless NSPanel)
-
-    private func popContextMenu(event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-
-        menu.addItem(makeMenuItem("打开 MemNap 主界面") {
-            AppWindowRouter.shared.openDashboard(controller: controller)
-        })
-        menu.addItem(makeMenuItem("全部应用规则与设置…") {
-            AppWindowRouter.shared.openSettings(controller: controller, tab: .apps)
-        })
-        menu.addItem(.separator())
-
-        let themeItem = NSMenuItem(title: "切换主题", action: nil, keyEquivalent: "")
-        let themeSub = NSMenu()
-        let radItem = makeMenuItem("✦ 绚烂 · 极光科技") { switchTheme(.radiant) }
-        radItem.state = radiant ? .on : .off
-        let serItem = makeMenuItem("◯ 宁静 · 宣纸浅瓷") { switchTheme(.serene) }
-        serItem.state = radiant ? .off : .on
-        themeSub.addItem(radItem)
-        themeSub.addItem(serItem)
-        themeItem.submenu = themeSub
-        menu.addItem(themeItem)
-
-        menu.addItem(.separator())
-        menu.addItem(makeMenuItem("立即冻结闲置后台") {
-            _ = controller.freezeEligibleNow()
-            bounce(.hop)
-        })
-        menu.addItem(makeMenuItem("全部唤醒") {
-            controller.thawAll()
-            bounce(.hop)
-        })
-        menu.addItem(.separator())
-        menu.addItem(makeMenuItem("隐藏桌面小宠物") {
-            controller.setShowDesktopPet(false)
-            PetWindowController.shared.hide()
-        })
-
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
-    }
-
-    private func makeMenuItem(_ title: String, action: @escaping @MainActor () -> Void) -> NSMenuItem {
-        let box = MenuActionBox(action: action)
-        let item = NSMenuItem(title: title, action: #selector(MenuActionBox.invoke), keyEquivalent: "")
-        item.target = box
-        item.representedObject = box // retains target while menu is open
-        return item
-    }
-
-    // MARK: - Interaction
-
-    private func tap() {
-        bounce(.jump)
-        burstStart = Date()
-        scheduleBurstClear()
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.74)) {
-            if bubbleMode == .hub {
-                bubbleMode = .hidden
-            } else {
-                bubbleMode = .hub
-            }
-        }
-        if bubbleMode != .hidden { bubbleToken += 1 }
-    }
-
-    private func scheduleBurstClear() {
-        let startStamp = burstStart
-        Task {
-            try? await Task.sleep(for: .milliseconds(950))
-            if burstStart == startStamp { burstStart = nil }
-        }
-    }
-
-    private func bounce(_ kind: Bounce) {
-        guard !reduceMotion else { return }
-        bounceKind = kind
-        bounceTrigger += 1
-    }
-
-    private func switchTheme(_ theme: AppTheme) {
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { controller.setTheme(theme) }
-        bounce(.hop)
-    }
+    // MARK: - Ambient Loops (Ultra Low CPU)
 
     private func blinkLoop() async {
-        while await nap(Double.random(in: 2.8...5.0)) {
+        while await nap(Double.random(in: 3.0...5.5)) {
             guard !reduceMotion else { continue }
             await blinkOnce()
             if Double.random(in: 0...1) < 0.25, await nap(0.14) { await blinkOnce() }
@@ -623,15 +584,15 @@ struct DesktopPetView: View {
     }
 
     private func gazeLoop() async {
-        while await nap(0.22) {
-            guard !reduceMotion, !isDragging, !sleeping else {
+        while await nap(0.32) {
+            guard !reduceMotion, !viewModel.isDragging, !sleeping else {
                 if gazeOffset != .zero {
                     withAnimation(.easeOut(duration: 0.2)) { gazeOffset = .zero }
                 }
                 continue
             }
             let next = gaze()
-            if abs(next.width - gazeOffset.width) > 0.15 || abs(next.height - gazeOffset.height) > 0.15 {
+            if abs(next.width - gazeOffset.width) > 0.2 || abs(next.height - gazeOffset.height) > 0.2 {
                 withAnimation(.easeOut(duration: 0.18)) { gazeOffset = next }
             }
         }
@@ -639,19 +600,19 @@ struct DesktopPetView: View {
 
     private func hopLoop() async {
         guard stressed else { return }
-        while await nap(Double.random(in: 3.2...5.5)) {
-            if !isDragging && !reduceMotion {
-                bounce(.hop)
+        while await nap(Double.random(in: 3.8...6.2)) {
+            if !viewModel.isDragging && !reduceMotion {
+                viewModel.bounce(.hop)
             }
         }
     }
 
     private func bubbleTimeout() async {
-        guard bubbleMode != .hidden else { return }
-        let waitSec: Double = if case .popup = bubbleMode { 7.5 } else { 7.0 }
+        guard viewModel.bubbleMode != .hidden else { return }
+        let waitSec: Double = if case .popup = viewModel.bubbleMode { 7.5 } else { 7.0 }
         guard await nap(waitSec) else { return }
-        guard !hoveringBubble else { return }
-        withAnimation(.easeInOut(duration: 0.25)) { bubbleMode = .hidden }
+        guard !viewModel.hoveringBubble else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { viewModel.bubbleMode = .hidden }
     }
 
     private func nap(_ seconds: Double) async -> Bool {
@@ -659,7 +620,7 @@ struct DesktopPetView: View {
     }
 }
 
-// MARK: - Isolated Animated Effect Subviews (never unmount the pet!)
+// MARK: - Isolated Animated Effect Subviews
 
 private struct PetBurstLayer: View {
     let start: Date
@@ -704,7 +665,7 @@ private struct PetZzzLayer: View {
     let reduceMotion: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 12.0))) { ctx in
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 8.0))) { ctx in
             let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
@@ -727,7 +688,7 @@ private struct PetMoonLayer: View {
     let reduceMotion: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 12.0))) { ctx in
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : (1.0 / 8.0))) { ctx in
             let t = reduceMotion ? 0 : ctx.date.timeIntervalSinceReferenceDate
             let a = t * 1.05
             Image(systemName: "moon.fill")
@@ -741,113 +702,9 @@ private struct PetMoonLayer: View {
     }
 }
 
-// MARK: - Native AppKit Mouse Surface (guaranteed first-click, drag, and right-click on borderless NSPanel)
-
-@MainActor
-private final class MenuActionBox: NSObject {
-    let action: @MainActor () -> Void
-    init(action: @escaping @MainActor () -> Void) { self.action = action }
-    @objc func invoke() { action() }
-}
-
-private struct PetMouseSurface: NSViewRepresentable {
-    var onClick: () -> Void
-    var onDragBegan: () -> Void
-    var onDragVelocity: (CGFloat) -> Void
-    var onDragEnded: () -> Void
-    var onRightClick: (NSEvent, NSView) -> Void
-
-    final class SurfaceView: NSView {
-        var onClick: () -> Void = {}
-        var onDragBegan: () -> Void = {}
-        var onDragVelocity: (CGFloat) -> Void = { _ in }
-        var onDragEnded: () -> Void = {}
-        var onRightClick: (NSEvent, NSView) -> Void = { _, _ in }
-
-        private var downAt: NSPoint?
-        private var originAtDown: NSPoint?
-        private var lastX: CGFloat = 0
-        private var dragging = false
-
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            let m = NSEvent.mouseLocation
-            downAt = m
-            lastX = m.x
-            originAtDown = window?.frame.origin
-            dragging = false
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let start = downAt, let origin = originAtDown, let window else { return }
-            let now = NSEvent.mouseLocation
-            let dx = now.x - start.x
-            let dy = now.y - start.y
-            if !dragging {
-                guard hypot(dx, dy) >= 4 else { return }
-                dragging = true
-                onDragBegan()
-            }
-            window.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
-            let vx = now.x - lastX
-            lastX = now.x
-            onDragVelocity(vx)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            defer {
-                downAt = nil
-                originAtDown = nil
-            }
-            guard downAt != nil else { return }
-            if dragging {
-                dragging = false
-                onDragEnded()
-            } else {
-                onClick()
-            }
-        }
-
-        override func rightMouseDown(with event: NSEvent) {
-            onRightClick(event, self)
-        }
-    }
-
-    func makeNSView(context: Context) -> SurfaceView {
-        let v = SurfaceView()
-        sync(v)
-        return v
-    }
-
-    func updateNSView(_ nsView: SurfaceView, context: Context) {
-        sync(nsView)
-    }
-
-    private func sync(_ v: SurfaceView) {
-        v.onClick = onClick
-        v.onDragBegan = onDragBegan
-        v.onDragVelocity = onDragVelocity
-        v.onDragEnded = onDragEnded
-        v.onRightClick = onRightClick
-    }
-}
-
 // MARK: - Support types
 
 private struct PetMotion { var y: CGFloat = 0; var sx: CGFloat = 1; var sy: CGFloat = 1 }
-
-private enum Bounce {
-    case jump, hop, land
-    var spec: (lift: CGFloat, squash: CGFloat, stretch: CGFloat, land: CGFloat) {
-        switch self {
-        case .jump: (-28, 0.8, 1.14, 0.86)
-        case .hop: (-12, 0.9, 1.06, 0.93)
-        case .land: (0, 0.82, 1.04, 0.95)
-        }
-    }
-}
 
 private struct MochiShape: Shape {
     func path(in r: CGRect) -> Path {

@@ -130,18 +130,22 @@ extension Color {
 struct ThemedCanvasBackground: View {
     let palette: ThemePalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isWindowVisible = false
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [palette.canvasTop, palette.canvasBottom], startPoint: .top, endPoint: .bottom)
-            if reduceMotion {
+            if reduceMotion || !isWindowVisible {
                 aura(t: 0)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
                     aura(t: context.date.timeIntervalSinceReferenceDate)
                 }
             }
             if palette.theme == .radiant { MicroDotGrid() } else { SilkSheen() }
+            WindowVisibilityProbe { visible in
+                if isWindowVisible != visible { isWindowVisible = visible }
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -171,6 +175,60 @@ struct ThemedCanvasBackground: View {
             colors: [color.opacity(opacity), color.opacity(opacity * 0.35), .clear],
             center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: radius
         )
+    }
+}
+
+private struct WindowVisibilityProbe: NSViewRepresentable {
+    var onChange: (Bool) -> Void
+
+    final class ProbeView: NSView {
+        var onChange: (Bool) -> Void = { _ in }
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            clearObservers()
+            guard let win = window else {
+                onChange(false)
+                return
+            }
+            report(win)
+            let nc = NotificationCenter.default
+            observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: win, queue: .main) { [weak self, weak win] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let win else { return }
+                    self.report(win)
+                }
+            })
+            observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: win, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onChange(false) }
+            })
+        }
+
+        private func report(_ win: NSWindow) {
+            let visible = win.isVisible && win.occlusionState.contains(.visible)
+            onChange(visible)
+        }
+
+        nonisolated private func clearObservers() {
+            let nc = NotificationCenter.default
+            observers.forEach { nc.removeObserver($0) }
+            observers.removeAll()
+        }
+
+        deinit { clearObservers() }
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.onChange = onChange
+        return v
+    }
+
+    func updateNSView(_ nsView: ProbeView, context: Context) {
+        nsView.onChange = onChange
     }
 }
 
