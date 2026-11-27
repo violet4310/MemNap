@@ -69,6 +69,7 @@ struct SettingsView: View {
         .frame(width: 540, height: 640)
         .background { ThemedCanvasBackground(palette: palette) }
         .overlay { ThemeRippleOverlay(theme: controller.config.theme) }
+        .fontDesign(palette.fontDesign)
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
         .onAppear {
@@ -420,7 +421,7 @@ struct SettingsView: View {
                     }
                     Text(trusted
                          ? "桌面窗口、Dock 拓展坞、顶部菜单栏托盘（微信/飞书/QQ）与聚焦搜索启动台均支持 100% 精准单点唤醒、零误触。"
-                         : "未开启时：桌面窗口与 Cmd+Tab 精准唤醒，Dock 走基础兜底；开启后同步解锁顶栏托盘与启动台精准单点唤醒，彻底防误触。")
+                         : "未开启时：桌面窗口与 Cmd+Tab 精准唤醒，Dock 走基础兜底。点击「去开启」后在「辅助功能 / 设备控制和数据访问」中勾选 MemNap；若升级后开关已亮但仍未生效，请先点「-」删除旧条目再「+」重新添加。")
                         .font(.system(size: 10))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -446,29 +447,15 @@ struct SettingsView: View {
 
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("界面风格与二次元桌宠", subtitle: "零待机空转 CPU 的高质感 2D 主题与 5 套二次元漫画桌宠形象")
+            sectionTitle(
+                "6 套风格迥异的主题世界（前端 + 桌宠联动）",
+                subtitle: "赛博机甲 / 水墨青瓷 / 8-Bit 像素 / 日系漫格 / 暖纸手账 / 极客终端 — 全部 0% 待机 CPU"
+            )
 
-            HStack(spacing: 10) {
-                themePreviewCard(
-                    theme: .radiant,
-                    title: "绚烂 · 极光科技",
-                    desc: "深空暗夜玻璃 + 青紫霓虹触感",
-                    previewColors: [
-                        Color(hex: 0x07080F),
-                        Color(hex: 0x22D3EE),
-                        Color(hex: 0xA78BFA),
-                    ]
-                )
-                themePreviewCard(
-                    theme: .serene,
-                    title: "淡雅 · 宁静瓷韵",
-                    desc: "宣纸浅瓷质感 + 青岚涟漪",
-                    previewColors: [
-                        Color(hex: 0xF7F4EE),
-                        Color(hex: 0x6E8F7A),
-                        Color(hex: 0x7E97A8),
-                    ]
-                )
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(AppTheme.allCases, id: \.self) { t in
+                    themeWorldCard(t)
+                }
             }
 
             Divider().opacity(0.28)
@@ -478,10 +465,10 @@ struct SettingsView: View {
                 set: { controller.setShowDesktopPet($0) }
             )) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("显示二次元桌面小宠物（静如漫画、0% 待机 CPU）")
+                    Text("显示悬浮桌面小宠物（0.00% 待机 CPU）")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(palette.textPrimary)
-                    Text("冻结、异常膨胀、合盖倒计时自动弹小窗，消失后点击桌宠随时回看，右键可换形象或直达主界面")
+                    Text("切换上方主题会自动联动切换配套桌宠；也可以在下方自由混搭任意形象")
                         .font(.system(size: 9.5))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -490,13 +477,13 @@ struct SettingsView: View {
 
             if controller.config.showDesktopPet {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("选择桌宠形象（5 套内置 2D 漫画风格）")
-                        .font(.system(size: 10.5, weight: .semibold))
+                    Text("自由混搭桌宠形象（不改变当前前端主题）")
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
 
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                         ForEach(PetPersona.allCases, id: \.self) { persona in
-                            personaCard(persona)
+                            personaMixChip(persona)
                         }
                     }
                 }
@@ -506,81 +493,101 @@ struct SettingsView: View {
         .glassCard(palette, cornerRadius: 14, padding: 12)
     }
 
-    private func personaCard(_ persona: PetPersona) -> some View {
-        let selected = controller.config.petPersona == persona
+    private func themeWorldCard(_ target: AppTheme) -> some View {
+        let selected = controller.config.theme == target
+        let targetPal = target.palette
+        let r = targetPal.effectiveRadius(11)
         return TactileFXButton(palette: palette) {
-            controller.setPetPersona(persona)
+            controller.setTheme(target, syncPairedPersona: true)
         } label: {
             HStack(spacing: 8) {
-                PetPersonaMiniAvatar(persona: persona, theme: controller.config.theme)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(persona.displayName)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(palette.textPrimary)
-                    Text(persona.subtitle)
-                        .font(.system(size: 9))
+                ZStack {
+                    RoundedRectangle(cornerRadius: targetPal.effectiveRadius(9), style: .continuous)
+                        .fill(LinearGradient(colors: [targetPal.canvasTop, targetPal.canvasBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: targetPal.effectiveRadius(9), style: .continuous)
+                                .strokeBorder(targetPal.cardBorderGradient, lineWidth: max(0.9, targetPal.cardBorderWidth * 0.8))
+                        )
+                        .frame(width: 46, height: 46)
+                    PetPersonaMiniAvatar(persona: target.defaultPersona, theme: target)
+                }
+
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(spacing: 4) {
+                        Image(systemName: target.iconName)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(targetPal.accentPrimary)
+                        Text(target.displayName)
+                            .font(.system(size: 11.5, weight: .bold, design: targetPal.fontDesign))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer(minLength: 2)
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary)
+                    }
+
+                    Text(target.defaultPersona.displayName)
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
+
+                    HStack(spacing: 4) {
+                        ForEach(0..<targetPal.previewSwatches.count, id: \.self) { idx in
+                            Circle()
+                                .fill(targetPal.previewSwatches[idx])
+                                .frame(width: 8.5, height: 8.5)
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5))
+                        }
+                        Text(target.defaultPersona.subtitle.components(separatedBy: " · ").first ?? "")
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(palette.textTertiary)
+                            .lineLimit(1)
+                    }
                 }
-                Spacer(minLength: 2)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
                     .fill(selected ? palette.cardElevatedFill : palette.cardFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
                     .strokeBorder(
                         selected ? AnyShapeStyle(palette.accentGradient) : AnyShapeStyle(palette.cardBorderGradient),
-                        lineWidth: selected ? 1.4 : 0.75
+                        lineWidth: selected ? 1.6 : max(0.8, palette.cardBorderWidth * 0.75)
                     )
             )
         }
     }
 
-    private func themePreviewCard(theme: AppTheme, title: String, desc: String, previewColors: [Color]) -> some View {
-        let selected = controller.config.theme == theme
+    private func personaMixChip(_ persona: PetPersona) -> some View {
+        let selected = controller.config.petPersona == persona
+        let r = palette.effectiveRadius(8)
         return TactileFXButton(palette: palette) {
-            controller.setTheme(theme)
+            controller.setPetPersona(persona, syncTheme: false)
         } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 5) {
-                    ForEach(0..<previewColors.count, id: \.self) { idx in
-                        Circle()
-                            .fill(previewColors[idx])
-                            .frame(width: 11, height: 11)
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.6))
-                    }
-                    Spacer()
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 13))
-                        .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary)
-                }
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.textPrimary)
-                Text(desc)
-                    .font(.system(size: 10))
-                    .foregroundStyle(palette.textSecondary)
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(persona.pairedTheme.palette.accentPrimary)
+                    .frame(width: 6, height: 6)
+                Text(persona.displayName)
+                    .font(.system(size: 9.5, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? palette.textPrimary : palette.textSecondary)
                     .lineLimit(1)
             }
-            .padding(10)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
                     .fill(selected ? palette.cardElevatedFill : palette.cardFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
                     .strokeBorder(
                         selected ? AnyShapeStyle(palette.accentGradient) : AnyShapeStyle(palette.cardBorderGradient),
-                        lineWidth: selected ? 1.5 : 0.8
+                        lineWidth: selected ? 1.2 : 0.7
                     )
             )
         }

@@ -2,11 +2,18 @@ import AppKit
 import MemNapCore
 import SwiftUI
 
-// MARK: - Palette
+// MARK: - 6 Distinct Visual Theme Palettes (Zero Idle CPU)
 
 struct ThemePalette: Sendable {
     let theme: AppTheme
     let colorScheme: ColorScheme
+    let fontDesign: Font.Design
+    let cardCornerRadius: CGFloat
+    let cardBorderWidth: CGFloat
+    let hardShadowOffset: CGSize
+    let dashedInnerBorder: Bool
+    let previewSwatches: [Color]
+
     let canvasTop, canvasBottom: Color
     let auraPrimary, auraSecondary, auraTertiary: Color
     let cardFill, cardElevatedFill, cardHoverFill: Color
@@ -20,12 +27,24 @@ struct ThemePalette: Sendable {
     let clamshellBg, clamshellBorder, clamshellFg: Color
     let alertBg, alertBorder, alertFg: Color
 
+    var isDark: Bool { colorScheme == .dark }
+
     var accentGradient: LinearGradient {
         LinearGradient(colors: [accentPrimary, accentSecondary], startPoint: .leading, endPoint: .trailing)
     }
 
     var cardBorderGradient: LinearGradient {
         LinearGradient(colors: [cardBorderTop, cardBorderBottom], startPoint: .top, endPoint: .bottom)
+    }
+
+    func effectiveRadius(_ requested: CGFloat) -> CGFloat {
+        switch theme {
+        case .pixel: return min(requested, 4)
+        case .terminal: return min(requested, 3)
+        case .sakura: return min(requested, 11)
+        case .sketch: return min(requested, 10)
+        default: return requested
+        }
     }
 
     func pressureColor(_ level: MemoryPressureLevel) -> Color {
@@ -46,20 +65,23 @@ struct ThemePalette: Sendable {
                 endAngle: .degrees(360)
             )
         }
-        let tail = level == .normal ? accentSecondary : tip.opacity(0.55)
+        let tail = level == .normal ? accentSecondary : tip.opacity(0.6)
         return AngularGradient(colors: [tail, tip], center: .center, startAngle: .degrees(0), endAngle: .degrees(360))
     }
 
     func tierColor(_ tier: PolicyTier) -> Color {
-        switch (theme, tier) {
-        case (.radiant, .keepAlive): return Color(hex: 0x34D399)
-        case (.radiant, .freeze): return accentPrimary
-        case (.radiant, .autoQuit): return caution
-        case (.radiant, .observe): return textTertiary
-        case (.serene, .keepAlive): return accentPrimary
-        case (.serene, .freeze): return accentSecondary
-        case (.serene, .autoQuit): return caution
-        case (.serene, .observe): return textTertiary
+        switch tier {
+        case .keepAlive:
+            switch theme {
+            case .radiant, .pixel: return Color(hex: 0x34D399)
+            case .terminal: return Color(hex: 0x39FF88)
+            case .sakura: return Color(hex: 0x2FA37C)
+            case .sketch: return Color(hex: 0x557C55)
+            case .serene: return accentPrimary
+            }
+        case .freeze: return accentPrimary
+        case .autoQuit: return caution
+        case .observe: return textTertiary
         }
     }
 
@@ -71,8 +93,11 @@ struct ThemePalette: Sendable {
         }
     }
 
+    // 1) Cyber Neon — Deep obsidian glass + neon cyan/violet
     static let radiant = ThemePalette(
-        theme: .radiant, colorScheme: .dark,
+        theme: .radiant, colorScheme: .dark, fontDesign: .rounded,
+        cardCornerRadius: 12, cardBorderWidth: 0.75, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x07080F), Color(hex: 0x22D3EE), Color(hex: 0xA78BFA)],
         canvasTop: Color(hex: 0x07080F), canvasBottom: Color(hex: 0x0B0E1A),
         auraPrimary: Color(hex: 0x22D3EE), auraSecondary: Color(hex: 0x8B5CF6), auraTertiary: Color(hex: 0xE040FB),
         cardFill: .white.opacity(0.05), cardElevatedFill: .white.opacity(0.085), cardHoverFill: .white.opacity(0.105),
@@ -87,20 +112,99 @@ struct ThemePalette: Sendable {
         alertBg: Color(hex: 0xFF4D8D, opacity: 0.14), alertBorder: Color(hex: 0xFF4D8D, opacity: 0.40), alertFg: Color(hex: 0xFF6FA3)
     )
 
+    // 2) Ink & Porcelain — Chinese xuan paper, celadon hills, hairline zen serif
     static let serene = ThemePalette(
-        theme: .serene, colorScheme: .light,
-        canvasTop: Color(hex: 0xF7F4EE), canvasBottom: Color(hex: 0xEEEAE1),
-        auraPrimary: Color(hex: 0xA8BFA3), auraSecondary: Color(hex: 0xA9BCCB), auraTertiary: Color(hex: 0xF3E9D2),
-        cardFill: .white.opacity(0.68), cardElevatedFill: .white.opacity(0.84), cardHoverFill: .white.opacity(0.92),
-        cardBorderTop: .white.opacity(0.95), cardBorderBottom: Color(hex: 0x6E685C, opacity: 0.14),
+        theme: .serene, colorScheme: .light, fontDesign: .serif,
+        cardCornerRadius: 14, cardBorderWidth: 0.85, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0xF7F4EE), Color(hex: 0x5A8068), Color(hex: 0xC44A3D)],
+        canvasTop: Color(hex: 0xF7F4EE), canvasBottom: Color(hex: 0xEAE4D8),
+        auraPrimary: Color(hex: 0x9BB7A1), auraSecondary: Color(hex: 0xA0B5C4), auraTertiary: Color(hex: 0xE8DEC7),
+        cardFill: .white.opacity(0.70), cardElevatedFill: .white.opacity(0.86), cardHoverFill: .white.opacity(0.94),
+        cardBorderTop: .white.opacity(0.95), cardBorderBottom: Color(hex: 0x6E685C, opacity: 0.18),
         cardShadow: Color(hex: 0x5A5040, opacity: 0.10),
-        textPrimary: Color(hex: 0x2B2A26), textSecondary: Color(hex: 0x5E5B53), textTertiary: Color(hex: 0x8E8A80),
-        accentPrimary: Color(hex: 0x5A8068), accentSecondary: Color(hex: 0x6B889B), accentGlow: Color(hex: 0x6E8F7A, opacity: 0.35),
-        caution: Color(hex: 0xB88A3E),
+        textPrimary: Color(hex: 0x262521), textSecondary: Color(hex: 0x5A574E), textTertiary: Color(hex: 0x8A867B),
+        accentPrimary: Color(hex: 0x4E7A61), accentSecondary: Color(hex: 0x5E7E91), accentGlow: Color(hex: 0x5A8068, opacity: 0.32),
+        caution: Color(hex: 0xB8822E),
         ringTrack: .black.opacity(0.065), barTrack: .black.opacity(0.06),
-        frozenBg: Color(hex: 0x7E97A8, opacity: 0.14), frozenBorder: Color(hex: 0x7E97A8, opacity: 0.36), frozenFg: Color(hex: 0x4A6678),
-        clamshellBg: Color(hex: 0xC29A55, opacity: 0.14), clamshellBorder: Color(hex: 0xC29A55, opacity: 0.36), clamshellFg: Color(hex: 0x83622D),
-        alertBg: Color(hex: 0xB5654F, opacity: 0.11), alertBorder: Color(hex: 0xB5654F, opacity: 0.34), alertFg: Color(hex: 0xA2523D)
+        frozenBg: Color(hex: 0x6D8C9E, opacity: 0.14), frozenBorder: Color(hex: 0x6D8C9E, opacity: 0.38), frozenFg: Color(hex: 0x3D5D70),
+        clamshellBg: Color(hex: 0xC29448, opacity: 0.14), clamshellBorder: Color(hex: 0xC29448, opacity: 0.38), clamshellFg: Color(hex: 0x7E5A22),
+        alertBg: Color(hex: 0xC44A3D, opacity: 0.11), alertBorder: Color(hex: 0xC44A3D, opacity: 0.36), alertFg: Color(hex: 0xB33B2E)
+    )
+
+    // 3) 8-Bit Retro Arcade — Crisp midnight pixel grid, sharp 3pt frames, lime/gold/coral HP blocks
+    static let pixel = ThemePalette(
+        theme: .pixel, colorScheme: .dark, fontDesign: .monospaced,
+        cardCornerRadius: 3, cardBorderWidth: 1.8, hardShadowOffset: CGSize(width: 2.5, height: 2.5), dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x12192E), Color(hex: 0x5CE65C), Color(hex: 0xFFD93D)],
+        canvasTop: Color(hex: 0x11172B), canvasBottom: Color(hex: 0x18223C),
+        auraPrimary: Color(hex: 0x4ADE80), auraSecondary: Color(hex: 0x38BDF8), auraTertiary: Color(hex: 0xFACC15),
+        cardFill: Color(hex: 0x1B2642, opacity: 0.92), cardElevatedFill: Color(hex: 0x243356, opacity: 0.96), cardHoverFill: Color(hex: 0x2B3D66, opacity: 0.98),
+        cardBorderTop: Color(hex: 0x7DF9A0, opacity: 0.65), cardBorderBottom: Color(hex: 0x38BDF8, opacity: 0.45),
+        cardShadow: Color(hex: 0x060A14, opacity: 0.85),
+        textPrimary: Color(hex: 0xF1F7FF), textSecondary: Color(hex: 0xA8C0E0), textTertiary: Color(hex: 0x6F88B0),
+        accentPrimary: Color(hex: 0x5CE65C), accentSecondary: Color(hex: 0x38BDF8), accentGlow: Color(hex: 0x5CE65C, opacity: 0.45),
+        caution: Color(hex: 0xFFD93D),
+        ringTrack: Color(hex: 0x0B1020), barTrack: Color(hex: 0x0C1224),
+        frozenBg: Color(hex: 0x38BDF8, opacity: 0.16), frozenBorder: Color(hex: 0x38BDF8, opacity: 0.65), frozenFg: Color(hex: 0x7DD3FC),
+        clamshellBg: Color(hex: 0xFFD93D, opacity: 0.15), clamshellBorder: Color(hex: 0xFFD93D, opacity: 0.60), clamshellFg: Color(hex: 0xFDE047),
+        alertBg: Color(hex: 0xFF5C77, opacity: 0.18), alertBorder: Color(hex: 0xFF5C77, opacity: 0.72), alertFg: Color(hex: 0xFF7A90)
+    )
+
+    // 4) Japanese Manga — Soft sakura screentone paper, bold 1.6pt dark ink outlines, hard comic-panel shadows!
+    static let sakura = ThemePalette(
+        theme: .sakura, colorScheme: .light, fontDesign: .rounded,
+        cardCornerRadius: 10, cardBorderWidth: 1.6, hardShadowOffset: CGSize(width: 2.5, height: 2.5), dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0xFFF4F7), Color(hex: 0xE6496C), Color(hex: 0x2B1B26)],
+        canvasTop: Color(hex: 0xFFF6F8), canvasBottom: Color(hex: 0xFBE5EE),
+        auraPrimary: Color(hex: 0xFF9EB5), auraSecondary: Color(hex: 0xFFC599), auraTertiary: Color(hex: 0xFFD6E5),
+        cardFill: Color(hex: 0xFFFFFF, opacity: 0.94), cardElevatedFill: Color(hex: 0xFFF9FB, opacity: 0.98), cardHoverFill: Color(hex: 0xFFF0F5),
+        cardBorderTop: Color(hex: 0x331E29), cardBorderBottom: Color(hex: 0x331E29),
+        cardShadow: Color(hex: 0x331E29, opacity: 0.28),
+        textPrimary: Color(hex: 0x2B1923), textSecondary: Color(hex: 0x6B4758), textTertiary: Color(hex: 0x9C7587),
+        accentPrimary: Color(hex: 0xE6496C), accentSecondary: Color(hex: 0xF57D6C), accentGlow: Color(hex: 0xE6496C, opacity: 0.35),
+        caution: Color(hex: 0xD97706),
+        ringTrack: Color(hex: 0xF5DCE6), barTrack: Color(hex: 0xF4DCE6),
+        frozenBg: Color(hex: 0x5B8DEF, opacity: 0.13), frozenBorder: Color(hex: 0x331E29, opacity: 0.55), frozenFg: Color(hex: 0x2B5BB5),
+        clamshellBg: Color(hex: 0xF59E0B, opacity: 0.14), clamshellBorder: Color(hex: 0x331E29, opacity: 0.55), clamshellFg: Color(hex: 0x9A5B06),
+        alertBg: Color(hex: 0xE11D48, opacity: 0.12), alertBorder: Color(hex: 0x331E29, opacity: 0.65), alertFg: Color(hex: 0xBE123C)
+    )
+
+    // 5) Warm Sketchbook — Craft graph-paper cream, sepia ink + dashed notebook stitch, terracotta & olive!
+    static let sketch = ThemePalette(
+        theme: .sketch, colorScheme: .light, fontDesign: .rounded,
+        cardCornerRadius: 10, cardBorderWidth: 1.25, hardShadowOffset: CGSize(width: 1.5, height: 2.0), dashedInnerBorder: true,
+        previewSwatches: [Color(hex: 0xFBF3E2), Color(hex: 0xD96B38), Color(hex: 0x4E734E)],
+        canvasTop: Color(hex: 0xFCF5E5), canvasBottom: Color(hex: 0xF1E4C9),
+        auraPrimary: Color(hex: 0xF2B880), auraSecondary: Color(hex: 0xB8CFA8), auraTertiary: Color(hex: 0xF5D9A6),
+        cardFill: Color(hex: 0xFFFDF8, opacity: 0.90), cardElevatedFill: Color(hex: 0xFFFBF0, opacity: 0.96), cardHoverFill: Color(hex: 0xFFF7E4),
+        cardBorderTop: Color(hex: 0x7A573B, opacity: 0.52), cardBorderBottom: Color(hex: 0x7A573B, opacity: 0.36),
+        cardShadow: Color(hex: 0x6E4E34, opacity: 0.16),
+        textPrimary: Color(hex: 0x362619), textSecondary: Color(hex: 0x6E5540), textTertiary: Color(hex: 0x9A816A),
+        accentPrimary: Color(hex: 0xD4622F), accentSecondary: Color(hex: 0xE69349), accentGlow: Color(hex: 0xD4622F, opacity: 0.30),
+        caution: Color(hex: 0xB87314),
+        ringTrack: Color(hex: 0xE8D8BE), barTrack: Color(hex: 0xE8DAC2),
+        frozenBg: Color(hex: 0x4D7A8A, opacity: 0.13), frozenBorder: Color(hex: 0x4D7A8A, opacity: 0.40), frozenFg: Color(hex: 0x355C6B),
+        clamshellBg: Color(hex: 0x557C55, opacity: 0.14), clamshellBorder: Color(hex: 0x557C55, opacity: 0.42), clamshellFg: Color(hex: 0x365936),
+        alertBg: Color(hex: 0xC23D2B, opacity: 0.12), alertBorder: Color(hex: 0xC23D2B, opacity: 0.40), alertFg: Color(hex: 0xA83020)
+    )
+
+    // 6) Hacker Phosphor CRT — Pitch black, emerald green phosphor glow, razor-sharp 2pt wireframe, monospace!
+    static let terminal = ThemePalette(
+        theme: .terminal, colorScheme: .dark, fontDesign: .monospaced,
+        cardCornerRadius: 2, cardBorderWidth: 1.0, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x050C07), Color(hex: 0x39FF88), Color(hex: 0xFFB000)],
+        canvasTop: Color(hex: 0x040906), canvasBottom: Color(hex: 0x08130C),
+        auraPrimary: Color(hex: 0x22C55E), auraSecondary: Color(hex: 0x10B981), auraTertiary: Color(hex: 0x14532D),
+        cardFill: Color(hex: 0x08160D, opacity: 0.92), cardElevatedFill: Color(hex: 0x0C2214, opacity: 0.96), cardHoverFill: Color(hex: 0x112E1B, opacity: 0.98),
+        cardBorderTop: Color(hex: 0x39FF88, opacity: 0.48), cardBorderBottom: Color(hex: 0x39FF88, opacity: 0.24),
+        cardShadow: Color(hex: 0x39FF88, opacity: 0.12),
+        textPrimary: Color(hex: 0xD8FFE6), textSecondary: Color(hex: 0x7EDBA3), textTertiary: Color(hex: 0x458E62),
+        accentPrimary: Color(hex: 0x39FF88), accentSecondary: Color(hex: 0x14D990), accentGlow: Color(hex: 0x39FF88, opacity: 0.48),
+        caution: Color(hex: 0xFFB000),
+        ringTrack: Color(hex: 0x12331E), barTrack: Color(hex: 0x102E1B),
+        frozenBg: Color(hex: 0x22D3EE, opacity: 0.12), frozenBorder: Color(hex: 0x22D3EE, opacity: 0.45), frozenFg: Color(hex: 0x5EEAD4),
+        clamshellBg: Color(hex: 0xFFB000, opacity: 0.12), clamshellBorder: Color(hex: 0xFFB000, opacity: 0.45), clamshellFg: Color(hex: 0xFFC94D),
+        alertBg: Color(hex: 0xFF4757, opacity: 0.16), alertBorder: Color(hex: 0xFF4757, opacity: 0.55), alertFg: Color(hex: 0xFF6B7A)
     )
 }
 
@@ -109,6 +213,10 @@ extension AppTheme {
         switch self {
         case .radiant: .radiant
         case .serene: .serene
+        case .pixel: .pixel
+        case .sakura: .sakura
+        case .sketch: .sketch
+        case .terminal: .terminal
         }
     }
 }
@@ -125,39 +233,63 @@ extension Color {
     }
 }
 
-// MARK: - Canvas Background (Zero-CPU Editorial 2D Art Backdrop)
+// MARK: - 6 Distinct Static 2D Editorial Art Backdrops (0.0% Idle CPU!)
 
 struct ThemedCanvasBackground: View {
     let palette: ThemePalette
 
     var body: some View {
-        let radiant = palette.theme == .radiant
         ZStack {
             LinearGradient(
                 colors: [palette.canvasTop, palette.canvasBottom],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            // Crisp static 2D ambient light blooms — luxury visual depth with 0.0% idle CPU & minimal RAM
-            RadialGradient(
-                colors: [palette.auraPrimary.opacity(radiant ? 0.24 : 0.34), palette.auraPrimary.opacity(radiant ? 0.07 : 0.10), .clear],
-                center: UnitPoint(x: 0.14, y: 0.08),
-                startRadius: 0,
-                endRadius: 340
-            )
-            RadialGradient(
-                colors: [palette.auraSecondary.opacity(radiant ? 0.20 : 0.28), palette.auraSecondary.opacity(radiant ? 0.06 : 0.08), .clear],
-                center: UnitPoint(x: 0.90, y: 0.34),
-                startRadius: 0,
-                endRadius: 310
-            )
-            RadialGradient(
-                colors: [palette.auraTertiary.opacity(radiant ? 0.12 : 0.45), .clear],
-                center: UnitPoint(x: 0.48, y: 0.96),
-                startRadius: 0,
-                endRadius: 290
-            )
-            if radiant { MicroDotGrid() } else { SilkSheen() }
+
+            switch palette.theme {
+            case .radiant:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.24), palette.auraPrimary.opacity(0.06), .clear],
+                               center: UnitPoint(x: 0.14, y: 0.08), startRadius: 0, endRadius: 340)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.20), palette.auraSecondary.opacity(0.05), .clear],
+                               center: UnitPoint(x: 0.90, y: 0.34), startRadius: 0, endRadius: 310)
+                RadialGradient(colors: [palette.auraTertiary.opacity(0.12), .clear],
+                               center: UnitPoint(x: 0.48, y: 0.96), startRadius: 0, endRadius: 290)
+                MicroDotGrid(color: .white.opacity(0.045), step: 14)
+
+            case .serene:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.28), .clear],
+                               center: UnitPoint(x: 0.16, y: 0.10), startRadius: 0, endRadius: 320)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.24), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.32), startRadius: 0, endRadius: 300)
+                InkMountainBackdrop()
+                SilkSheen()
+
+            case .pixel:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.14), .clear],
+                               center: UnitPoint(x: 0.15, y: 0.12), startRadius: 0, endRadius: 280)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.16), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.82), startRadius: 0, endRadius: 300)
+                PixelGridBackdrop()
+
+            case .sakura:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.32), .clear],
+                               center: UnitPoint(x: 0.92, y: 0.06), startRadius: 0, endRadius: 280)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.22), .clear],
+                               center: UnitPoint(x: 0.08, y: 0.92), startRadius: 0, endRadius: 260)
+                MangaScreentoneBackdrop()
+
+            case .sketch:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.24), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.12), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.22), .clear],
+                               center: UnitPoint(x: 0.12, y: 0.88), startRadius: 0, endRadius: 280)
+                GraphPaperBackdrop()
+
+            case .terminal:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.16), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.15), startRadius: 0, endRadius: 360)
+                TerminalScanlineBackdrop()
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -166,9 +298,10 @@ struct ThemedCanvasBackground: View {
 }
 
 private struct MicroDotGrid: View {
+    let color: Color
+    let step: CGFloat
     var body: some View {
         Canvas { ctx, size in
-            let step: CGFloat = 14
             var dots = Path()
             var y = step / 2
             while y < size.height {
@@ -179,7 +312,123 @@ private struct MicroDotGrid: View {
                 }
                 y += step
             }
-            ctx.fill(dots, with: .color(.white.opacity(0.04)))
+            ctx.fill(dots, with: .color(color))
+        }
+    }
+}
+
+private struct InkMountainBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            // Distant misty ink mountain ridge at bottom third
+            var far = Path()
+            far.move(to: CGPoint(x: 0, y: size.height))
+            far.addLine(to: CGPoint(x: 0, y: size.height * 0.78))
+            far.addQuadCurve(to: CGPoint(x: size.width * 0.42, y: size.height * 0.72),
+                             control: CGPoint(x: size.width * 0.22, y: size.height * 0.66))
+            far.addQuadCurve(to: CGPoint(x: size.width, y: size.height * 0.79),
+                             control: CGPoint(x: size.width * 0.72, y: size.height * 0.82))
+            far.addLine(to: CGPoint(x: size.width, y: size.height))
+            far.closeSubpath()
+            ctx.fill(far, with: .color(Color(hex: 0x6E8F7A, opacity: 0.08)))
+
+            var near = Path()
+            near.move(to: CGPoint(x: 0, y: size.height))
+            near.addLine(to: CGPoint(x: 0, y: size.height * 0.88))
+            near.addQuadCurve(to: CGPoint(x: size.width * 0.58, y: size.height * 0.84),
+                              control: CGPoint(x: size.width * 0.30, y: size.height * 0.92))
+            near.addQuadCurve(to: CGPoint(x: size.width, y: size.height * 0.82),
+                              control: CGPoint(x: size.width * 0.82, y: size.height * 0.77))
+            near.addLine(to: CGPoint(x: size.width, y: size.height))
+            near.closeSubpath()
+            ctx.fill(near, with: .color(Color(hex: 0x4E6878, opacity: 0.07)))
+        }
+    }
+}
+
+private struct PixelGridBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let cell: CGFloat = 12
+            var checkers = Path()
+            var row = 0
+            var y: CGFloat = 0
+            while y < size.height {
+                var col = row % 2
+                var x = CGFloat(col) * cell
+                while x < size.width {
+                    checkers.addRect(CGRect(x: x, y: y, width: cell, height: cell))
+                    x += cell * 2
+                    col += 2
+                }
+                y += cell
+                row += 1
+            }
+            ctx.fill(checkers, with: .color(.white.opacity(0.025)))
+        }
+    }
+}
+
+private struct MangaScreentoneBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            // Classic diagonal Japanese manga halftone screentone dots near top & bottom edges
+            let step: CGFloat = 9
+            var dots = Path()
+            var row = 0
+            var y: CGFloat = 4
+            while y < size.height {
+                let edgeWeight = max(0, 1 - min(y, size.height - y) / 140)
+                if edgeWeight > 0.08 {
+                    let r = 0.6 + edgeWeight * 1.15
+                    let xOff: CGFloat = (row % 2 == 0) ? 0 : step / 2
+                    var x = xOff
+                    while x < size.width {
+                        dots.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                        x += step
+                    }
+                }
+                y += step
+                row += 1
+            }
+            ctx.fill(dots, with: .color(Color(hex: 0xE6496C, opacity: 0.11)))
+        }
+    }
+}
+
+private struct GraphPaperBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let step: CGFloat = 18
+            var lines = Path()
+            var x: CGFloat = step
+            while x < size.width {
+                lines.move(to: CGPoint(x: x, y: 0))
+                lines.addLine(to: CGPoint(x: x, y: size.height))
+                x += step
+            }
+            var y: CGFloat = step
+            while y < size.height {
+                lines.move(to: CGPoint(x: 0, y: y))
+                lines.addLine(to: CGPoint(x: size.width, y: y))
+                y += step
+            }
+            ctx.stroke(lines, with: .color(Color(hex: 0x8A6D4B, opacity: 0.08)), lineWidth: 0.6)
+        }
+    }
+}
+
+private struct TerminalScanlineBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var lines = Path()
+            var y: CGFloat = 1
+            while y < size.height {
+                lines.move(to: CGPoint(x: 0, y: y))
+                lines.addLine(to: CGPoint(x: size.width, y: y))
+                y += 3
+            }
+            ctx.stroke(lines, with: .color(Color(hex: 0x39FF88, opacity: 0.045)), lineWidth: 0.8)
         }
     }
 }
@@ -199,7 +448,7 @@ private struct SilkSheen: View {
     }
 }
 
-// MARK: - Glass Card
+// MARK: - Style-Adaptive Card Modifier
 
 struct GlassCardModifier: ViewModifier {
     let palette: ThemePalette
@@ -209,26 +458,46 @@ struct GlassCardModifier: ViewModifier {
     @State private var hovering = false
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let r = palette.effectiveRadius(cornerRadius)
+        let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
+        let hasHardShadow = palette.hardShadowOffset != .zero
+
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
             .background {
                 shape.fill(hovering ? palette.cardHoverFill : palette.cardFill)
+                    .shadow(
+                        color: hasHardShadow ? palette.cardShadow : palette.cardShadow.opacity(0.55),
+                        radius: hasHardShadow ? 0 : 5,
+                        x: hasHardShadow ? palette.hardShadowOffset.width : 0,
+                        y: hasHardShadow ? palette.hardShadowOffset.height : 2
+                    )
                     .overlay {
-                        shape.fill(LinearGradient(colors: [.white.opacity(palette.theme == .radiant ? 0.055 : 0.28), .clear],
-                                                  startPoint: .top, endPoint: .center))
+                        if palette.theme == .radiant || palette.theme == .serene {
+                            shape.fill(LinearGradient(colors: [.white.opacity(palette.isDark ? 0.055 : 0.28), .clear],
+                                                      startPoint: .top, endPoint: .center))
+                        }
+                    }
+                    .overlay {
+                        if palette.dashedInnerBorder {
+                            RoundedRectangle(cornerRadius: max(2, r - 2.5), style: .continuous)
+                                .strokeBorder(
+                                    Color(hex: 0x8B6849, opacity: 0.22),
+                                    style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
+                                )
+                                .padding(2.5)
+                        }
                     }
             }
             .overlay {
                 shape.strokeBorder(
                     hovering
-                        ? LinearGradient(colors: [palette.accentPrimary.opacity(0.45), palette.cardBorderBottom], startPoint: .top, endPoint: .bottom)
+                        ? LinearGradient(colors: [palette.accentPrimary.opacity(0.65), palette.cardBorderBottom], startPoint: .top, endPoint: .bottom)
                         : palette.cardBorderGradient,
-                    lineWidth: 0.75
+                    lineWidth: palette.cardBorderWidth
                 )
             }
-            .shadow(color: palette.cardShadow.opacity(0.55), radius: 5, y: 2)
             .onHover { inside in
                 withAnimation(.easeOut(duration: 0.14)) { hovering = inside }
             }

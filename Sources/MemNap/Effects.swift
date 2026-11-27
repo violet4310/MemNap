@@ -162,7 +162,14 @@ struct OrbitalTelemetryRing: View {
 
     var body: some View {
         ZStack {
-            if palette.theme == .radiant { radiantRing } else { sereneRing }
+            switch palette.theme {
+            case .radiant: radiantRing
+            case .serene: sereneRing
+            case .pixel: pixelRing
+            case .sakura: sakuraRing
+            case .sketch: sketchRing
+            case .terminal: terminalRing
+            }
             readout
         }
         .frame(width: size, height: size)
@@ -212,19 +219,86 @@ struct OrbitalTelemetryRing: View {
             .rotationEffect(.degrees(-90))
     }
 
+    @ViewBuilder private var pixelRing: some View {
+        let color = palette.pressureColor(pressure)
+        let blocks = 16
+        let lit = Int((f * Double(blocks)).rounded())
+        ForEach(0 ..< blocks, id: \.self) { i in
+            Rectangle()
+                .fill(i < lit ? color : palette.ringTrack)
+                .overlay(Rectangle().stroke(Color(hex: 0x060A14, opacity: 0.75), lineWidth: 0.8))
+                .frame(width: size * 0.085, height: size * 0.11)
+                .offset(y: -(radius - 1))
+                .rotationEffect(.degrees(Double(i) * (360.0 / Double(blocks))))
+        }
+    }
+
+    @ViewBuilder private var sakuraRing: some View {
+        let color = palette.pressureColor(pressure)
+        let ink = Color(hex: 0x331E29)
+        Circle()
+            .fill(Color.white.opacity(0.85))
+            .padding(line * 0.4)
+        Circle().stroke(ink, lineWidth: line + 2.2)
+        Circle().stroke(palette.ringTrack, lineWidth: line - 0.6)
+        Circle()
+            .trim(from: 0, to: f)
+            .stroke(color, style: StrokeStyle(lineWidth: line - 0.6, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+        Circle()
+            .fill(Color(hex: 0xFFE38A))
+            .overlay(Circle().stroke(ink, lineWidth: 1.0))
+            .frame(width: line * 1.15, height: line * 1.15)
+            .offset(y: -radius)
+            .rotationEffect(.degrees(360 * f))
+            .opacity(f > 0.005 ? 1 : 0)
+    }
+
+    @ViewBuilder private var sketchRing: some View {
+        let color = palette.pressureColor(pressure)
+        Circle()
+            .stroke(Color(hex: 0x7A573B, opacity: 0.25), style: StrokeStyle(lineWidth: 0.9, dash: [3, 2.5]))
+            .padding(line * 1.45)
+        Circle().stroke(palette.ringTrack, lineWidth: line * 0.95)
+        Circle()
+            .trim(from: 0, to: f)
+            .stroke(color, style: StrokeStyle(lineWidth: line * 0.95, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+        Circle()
+            .stroke(Color(hex: 0x5C3D26, opacity: 0.38), lineWidth: 0.8)
+            .padding(line * 0.5)
+    }
+
+    @ViewBuilder private var terminalRing: some View {
+        let color = palette.pressureColor(pressure)
+        let segs = 24
+        let lit = Int((f * Double(segs)).rounded())
+        Circle()
+            .stroke(color.opacity(0.22), lineWidth: 0.6)
+            .padding(line * 1.55)
+        ForEach(0 ..< segs, id: \.self) { i in
+            Rectangle()
+                .fill(i < lit ? color : palette.ringTrack)
+                .shadow(color: i < lit ? color.opacity(0.65) : .clear, radius: 2.5)
+                .frame(width: 2.2, height: size * 0.105)
+                .offset(y: -(radius - 1))
+                .rotationEffect(.degrees(Double(i) * 15))
+        }
+    }
+
     private var readout: some View {
-        let isRadiant = palette.theme == .radiant
+        let isMono = palette.fontDesign == .monospaced
         return VStack(spacing: -1) {
             HStack(alignment: .firstTextBaseline, spacing: 0.5) {
                 Text("\(percent)")
-                    .font(.system(size: size * 0.24, weight: isRadiant ? .bold : .semibold, design: .rounded))
+                    .font(.system(size: size * (isMono ? 0.22 : 0.24), weight: .bold, design: palette.fontDesign))
                     .contentTransition(.numericText(value: Double(percent)))
                 Text("%")
-                    .font(.system(size: size * 0.12, weight: .medium))
+                    .font(.system(size: size * 0.12, weight: .medium, design: palette.fontDesign))
                     .foregroundStyle(palette.textSecondary)
             }
-            Text("RAM")
-                .font(.system(size: size * 0.11, weight: .semibold))
+            Text(palette.theme == .terminal ? "MEM" : "RAM")
+                .font(.system(size: size * 0.105, weight: .semibold, design: palette.fontDesign))
                 .foregroundStyle(palette.textTertiary)
         }
         .monospacedDigit()

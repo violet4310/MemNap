@@ -3,46 +3,117 @@ import Foundation
 public enum AppTheme: String, Codable, CaseIterable, Sendable {
     case radiant = "radiant"
     case serene = "serene"
+    case pixel = "pixel"
+    case sakura = "sakura"
+    case sketch = "sketch"
+    case terminal = "terminal"
 
     public var displayName: String {
         switch self {
-        case .radiant: return "绚烂"
-        case .serene: return "宁静"
+        case .radiant: return "赛博极光"
+        case .serene: return "水墨瓷韵"
+        case .pixel: return "像素掌机"
+        case .sakura: return "绯樱漫格"
+        case .sketch: return "暖纸手账"
+        case .terminal: return "极客终端"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .radiant: return "赛博"
+        case .serene: return "水墨"
+        case .pixel: return "像素"
+        case .sakura: return "漫格"
+        case .sketch: return "手账"
+        case .terminal: return "终端"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .radiant: return "sparkles"
+        case .serene: return "leaf"
+        case .pixel: return "square.grid.2x2.fill"
+        case .sakura: return "camera.macro"
+        case .sketch: return "pencil.and.outline"
+        case .terminal: return "terminal.fill"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .radiant: return "极光科技 · 深邃霓虹"
-        case .serene: return "淡雅宁静 · 晨雾瓷韵"
+        case .radiant: return "深空霓虹玻璃 · 浮空机甲无人机"
+        case .serene: return "宣纸青岚国风 · 青瓷茶杯水墨猫"
+        case .pixel: return "复古 8-Bit 街机 · 像素小精灵"
+        case .sakura: return "日系网点漫格 · 赛璐珞狐巫女"
+        case .sketch: return "暖纸方格手账 · 绘本围巾柴犬"
+        case .terminal: return "黑底荧光绿 CRT · ASCII 迷你电脑"
+        }
+    }
+
+    public var defaultPersona: PetPersona {
+        switch self {
+        case .radiant: return .cyberBot
+        case .serene: return .inkCat
+        case .pixel: return .pixelBuddy
+        case .sakura: return .mangaKitsune
+        case .sketch: return .sketchShiba
+        case .terminal: return .retroCRT
         }
     }
 }
 
 public enum PetPersona: String, Codable, CaseIterable, Sendable {
-    case neko = "neko"
-    case kitsune = "kitsune"
-    case usagi = "usagi"
-    case mecha = "mecha"
-    case mochi = "mochi"
+    case cyberBot = "cyber_bot"
+    case inkCat = "ink_cat"
+    case pixelBuddy = "pixel_buddy"
+    case mangaKitsune = "manga_kitsune"
+    case sketchShiba = "sketch_shiba"
+    case retroCRT = "retro_crt"
 
     public var displayName: String {
         switch self {
-        case .neko: return "星野猫娘"
-        case .kitsune: return "绯樱狐巫女"
-        case .usagi: return "月见垂耳兔"
-        case .mecha: return "极光机娘"
-        case .mochi: return "经典团子"
+        case .cyberBot: return "机甲浮空核"
+        case .inkCat: return "青瓷水墨猫"
+        case .pixelBuddy: return "8-Bit 像素灵"
+        case .mangaKitsune: return "绯樱狐巫女"
+        case .sketchShiba: return "手账围巾柴"
+        case .retroCRT: return "复古终端机"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .neko: return "赛博水手结 · 元气猫耳"
-        case .kitsune: return "和风狐耳 · 绯红樱花簪"
-        case .usagi: return "软萌垂耳 · 弯月星夜披肩"
-        case .mecha: return "霓虹耳翼 · 赛博晶体瞳"
-        case .mochi: return "经典极光 / 宣纸小团子"
+        case .cyberBot: return "硬核科幻 · LED 面罩无人机"
+        case .inkCat: return "东方国风 · 茶碗朱印小墨猫"
+        case .pixelBuddy: return "复古掌机 · 锐利点阵史莱姆"
+        case .mangaKitsune: return "日系动漫 · 赛璐珞樱簪狐娘"
+        case .sketchShiba: return "温暖绘本 · 格子围巾咖啡柴"
+        case .retroCRT: return "极客终端 · 绿屏 ASCII 小电脑"
+        }
+    }
+
+    public var pairedTheme: AppTheme {
+        switch self {
+        case .cyberBot: return .radiant
+        case .inkCat: return .serene
+        case .pixelBuddy: return .pixel
+        case .mangaKitsune: return .sakura
+        case .sketchShiba: return .sketch
+        case .retroCRT: return .terminal
+        }
+    }
+
+    public static func fromRawOrLegacy(_ raw: String) -> PetPersona? {
+        switch raw.lowercased() {
+        case "cyber_bot", "mecha", "neko": return .cyberBot
+        case "ink_cat", "mochi": return .inkCat
+        case "pixel_buddy": return .pixelBuddy
+        case "manga_kitsune", "kitsune", "usagi": return .mangaKitsune
+        case "sketch_shiba": return .sketchShiba
+        case "retro_crt": return .retroCRT
+        default: return nil
         }
     }
 }
@@ -238,7 +309,7 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     public var clamshellMinBatteryPercent: Int = 20
     public var clamshellRequireACPower: Bool = false
     public var showDesktopPet: Bool = true
-    public var petPersona: PetPersona = .neko
+    public var petPersona: PetPersona = .cyberBot
     public var petPositionX: Double? = nil
     public var petPositionY: Double? = nil
     /// Default policy for any app not explicitly configured in `appPolicies`.
@@ -326,10 +397,10 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         self.clamshellRequireACPower = try c.decodeIfPresent(Bool.self, forKey: .clamshellRequireACPower) ?? d.clamshellRequireACPower
         self.showDesktopPet = try c.decodeIfPresent(Bool.self, forKey: .showDesktopPet) ?? d.showDesktopPet
         if let rawPersona = try c.decodeIfPresent(String.self, forKey: .petPersona),
-           let parsedPersona = PetPersona(rawValue: rawPersona.lowercased()) {
+           let parsedPersona = PetPersona.fromRawOrLegacy(rawPersona) {
             self.petPersona = parsedPersona
         } else {
-            self.petPersona = d.petPersona
+            self.petPersona = self.theme.defaultPersona
         }
         self.petPositionX = try c.decodeIfPresent(Double.self, forKey: .petPositionX)
         self.petPositionY = try c.decodeIfPresent(Double.self, forKey: .petPositionY)

@@ -116,6 +116,7 @@ struct MenuBarView: View {
             ThemeRippleOverlay(theme: controller.config.theme)
         }
         .frame(width: 408)
+        .fontDesign(palette.fontDesign)
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
         .onAppear {
@@ -200,45 +201,40 @@ struct MenuBarView: View {
     }
 
     private var themeSwitcher: some View {
-        HStack(spacing: 2) {
-            themeButton(.radiant, icon: "sparkles")
-            themeButton(.serene, icon: "leaf")
-        }
-        .padding(2)
-        .background(
-            Capsule()
-                .fill(palette.cardFill)
-                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
-        )
-    }
-
-    private func themeButton(_ target: AppTheme, icon: String) -> some View {
-        let selected = controller.config.theme == target
-        return TactileFXButton(palette: palette) {
-            controller.setTheme(target)
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text(target.displayName)
-                    .font(.system(size: 9.5, weight: .semibold))
-            }
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 3.5)
-            .foregroundStyle(selected ? .white : palette.textSecondary)
-            .background(
-                Group {
-                    if selected {
-                        Capsule()
-                            .fill(palette.accentGradient)
-                            .shadow(color: palette.accentGlow, radius: palette.theme == .radiant ? 5 : 1)
-                    } else {
-                        Capsule().fill(Color.clear)
-                    }
+        let cur = controller.config.theme
+        return Menu {
+            ForEach(AppTheme.allCases, id: \.self) { t in
+                Button {
+                    controller.setTheme(t, syncPairedPersona: true)
+                } label: {
+                    Label(
+                        t == cur ? "✓ \(t.displayName) · \(t.defaultPersona.displayName)" : "\(t.displayName) · \(t.defaultPersona.displayName)",
+                        systemImage: t.iconName
+                    )
                 }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: cur.iconName)
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text(cur.displayName)
+                    .font(.system(size: 9.5, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .opacity(0.8)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .foregroundStyle(.white)
+            .background(
+                Capsule()
+                    .fill(palette.accentGradient)
+                    .shadow(color: palette.accentGlow, radius: palette.isDark ? 4 : 1)
             )
         }
-        .help(target.subtitle)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("一键切换 6 套风格迥异的前端界面与配套桌宠")
     }
 
     // MARK: - Residual SleepDisabled Banner

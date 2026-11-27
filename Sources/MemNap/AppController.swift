@@ -167,16 +167,29 @@ public final class AppController: ObservableObject {
         clamshellController.disableAll()
     }
 
-    public func setTheme(_ theme: AppTheme) {
-        guard config.theme != theme else { return }
+    public func setTheme(_ theme: AppTheme, syncPairedPersona: Bool = true) {
+        let personaChanged = syncPairedPersona && config.petPersona != theme.defaultPersona
+        guard config.theme != theme || personaChanged else { return }
         config.theme = theme
+        if syncPairedPersona {
+            config.petPersona = theme.defaultPersona
+        }
         saveConfig()
         PetWindowController.shared.syncRenderState(from: self)
+        pushPetPopup(
+            kind: .info,
+            title: "已切换风格 → \(theme.displayName)",
+            detail: "前端与桌宠已联动：\(config.petPersona.displayName)"
+        )
     }
 
-    public func setPetPersona(_ persona: PetPersona) {
-        guard config.petPersona != persona else { return }
+    public func setPetPersona(_ persona: PetPersona, syncTheme: Bool = false) {
+        let themeChanged = syncTheme && config.theme != persona.pairedTheme
+        guard config.petPersona != persona || themeChanged else { return }
         config.petPersona = persona
+        if syncTheme {
+            config.theme = persona.pairedTheme
+        }
         saveConfig()
         PetWindowController.shared.syncRenderState(from: self)
         pushPetPopup(kind: .info, title: "已切换桌宠形象 → \(persona.displayName)", detail: persona.subtitle)

@@ -120,7 +120,6 @@ final class PetWindowController {
 
     private func popContextMenu(event: NSEvent, in view: NSView) {
         guard let controller else { return }
-        let isRadiant: Bool = if case .radiant = controller.config.theme { true } else { false }
         menuActionBoxes.removeAll()
         let menu = NSMenu()
 
@@ -132,11 +131,24 @@ final class PetWindowController {
         })
         menu.addItem(.separator())
 
-        let personaItem = NSMenuItem(title: "切换桌宠形象", action: nil, keyEquivalent: "")
+        let worldItem = NSMenuItem(title: "切换主题风格（前端 + 桌宠联动）", action: nil, keyEquivalent: "")
+        let worldSub = NSMenu()
+        for theme in AppTheme.allCases {
+            let item = makeMenuItem("\(theme.displayName) · \(theme.subtitle)") { [weak self] in
+                controller.setTheme(theme, syncPairedPersona: true)
+                self?.viewModel?.quickHop()
+            }
+            item.state = controller.config.theme == theme ? .on : .off
+            worldSub.addItem(item)
+        }
+        worldItem.submenu = worldSub
+        menu.addItem(worldItem)
+
+        let personaItem = NSMenuItem(title: "单独混搭桌宠形象", action: nil, keyEquivalent: "")
         let personaSub = NSMenu()
         for persona in PetPersona.allCases {
             let item = makeMenuItem("\(persona.displayName) · \(persona.subtitle)") { [weak self] in
-                controller.setPetPersona(persona)
+                controller.setPetPersona(persona, syncTheme: false)
                 self?.viewModel?.quickHop()
             }
             item.state = controller.config.petPersona == persona ? .on : .off
@@ -144,23 +156,6 @@ final class PetWindowController {
         }
         personaItem.submenu = personaSub
         menu.addItem(personaItem)
-
-        let themeItem = NSMenuItem(title: "切换界面主题", action: nil, keyEquivalent: "")
-        let themeSub = NSMenu()
-        let radItem = makeMenuItem("✦ 绚烂 · 极光科技") { [weak self] in
-            controller.setTheme(.radiant)
-            self?.viewModel?.quickHop()
-        }
-        radItem.state = isRadiant ? .on : .off
-        let serItem = makeMenuItem("◯ 宁静 · 宣纸浅瓷") { [weak self] in
-            controller.setTheme(.serene)
-            self?.viewModel?.quickHop()
-        }
-        serItem.state = isRadiant ? .off : .on
-        themeSub.addItem(radItem)
-        themeSub.addItem(serItem)
-        themeItem.submenu = themeSub
-        menu.addItem(themeItem)
 
         menu.addItem(.separator())
         menu.addItem(makeMenuItem("立即冻结闲置后台") { [weak self] in

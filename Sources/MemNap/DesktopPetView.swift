@@ -11,7 +11,7 @@ enum PetBubbleMode: Equatable {
 /// Minimal Equatable snapshot of the desktop pet's visible state so `DesktopPetView` NEVER re-renders
 /// on 5-second background telemetry polls unless a visual property of the pet actually changes!
 struct PetRenderState: Equatable {
-    var persona: PetPersona = .neko
+    var persona: PetPersona = .cyberBot
     var theme: AppTheme = .radiant
     var sleeping: Bool = false
     var stressed: Bool = false
@@ -120,7 +120,6 @@ struct DesktopPetView: View {
 
     private var st: PetRenderState { viewModel.renderState }
     private var palette: ThemePalette { st.theme.palette }
-    private var radiant: Bool { st.theme == .radiant }
 
     var body: some View {
         ZStack {
@@ -182,7 +181,9 @@ struct DesktopPetView: View {
 
     @ViewBuilder
     private var bubbleCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let r = palette.effectiveRadius(14)
+        let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
+        let hasHard = palette.hardShadowOffset != .zero
         VStack(alignment: .leading, spacing: 6) {
             switch viewModel.bubbleMode {
             case .hidden:
@@ -198,12 +199,18 @@ struct DesktopPetView: View {
         .frame(maxWidth: 264, alignment: .leading)
         .background {
             ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(radiant ? Color(hex: 0x0D1122, opacity: 0.90) : Color(hex: 0xFAF8F4, opacity: 0.96))
+                if !hasHard { shape.fill(.ultraThinMaterial) }
+                shape.fill(palette.cardElevatedFill.opacity(palette.isDark ? 0.94 : 0.97))
             }
+            .shadow(
+                color: hasHard ? palette.cardShadow : .black.opacity(palette.isDark ? 0.34 : 0.14),
+                radius: hasHard ? 0 : 8,
+                x: hasHard ? palette.hardShadowOffset.width : 0,
+                y: hasHard ? palette.hardShadowOffset.height : 3
+            )
         }
-        .overlay(shape.strokeBorder(palette.accentPrimary.opacity(0.45), lineWidth: 0.85))
-        .shadow(color: .black.opacity(radiant ? 0.34 : 0.14), radius: 8, y: 3)
+        .overlay(shape.strokeBorder(palette.cardBorderGradient, lineWidth: max(1.0, palette.cardBorderWidth)))
+        .fontDesign(palette.fontDesign)
         .preferredColorScheme(palette.colorScheme)
     }
 
