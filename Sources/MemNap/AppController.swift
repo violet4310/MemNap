@@ -40,6 +40,38 @@ public struct SentinelAlert: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct PetPopupEvent: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        case alert
+        case freeze
+        case clamshell
+        case info
+    }
+
+    public let id: UUID
+    public let kind: Kind
+    public let title: String
+    public let detail: String?
+    public let alert: SentinelAlert?
+    public let createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        kind: Kind,
+        title: String,
+        detail: String? = nil,
+        alert: SentinelAlert? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+        self.alert = alert
+        self.createdAt = createdAt
+    }
+}
+
 @MainActor
 public final class AppController: ObservableObject {
     public static let shared = AppController()
@@ -53,6 +85,7 @@ public final class AppController: ObservableObject {
         pressure: .normal
     )
     @Published public var apps: [AppSnapshot] = []
+    @Published public var installedApps: [InstalledAppInfo] = []
     @Published public var frozenRecords: [FrozenAppRecord] = []
     @Published public var clamshellStatus: ClamshellStatus = ClamshellStatus(
         active: false,
@@ -64,9 +97,12 @@ public final class AppController: ObservableObject {
     @Published public var openLidKeepAwake: Bool = false
     @Published public var config: MemNapConfig
     @Published public var alerts: [SentinelAlert] = []
+    @Published public var latestPetPopup: PetPopupEvent?
+    @Published public var selectedSettingsTab: SettingsTab = .general
     @Published public var lastStatusMessage: String?
     @Published public var launchAtLogin: Bool = false
     @Published public var clamshellBusy: Bool = false
+    private var notifiedResidualSleep = false
 
     private let store: ConfigStore
     private let metrics = SystemMetricsCollector()
@@ -188,6 +224,35 @@ public final class AppController: ObservableObject {
         }
     }
 
+    public func setDefaultPolicy(_ tier: PolicyTier) {
+        guard config.defaultPolicy != tier else { return }
+        config.defaultPolicy = tier
+        // Prune redundant overrides matching the new global default
+        config.appPolicies = config.appPolicies.filter { $0.value != tier }
+        saveConfig()
+        lastStatusMessage = "未单独配置的所有应用，现已默认设为「\(tier.displayName)」"
+        pushPetPopup(kind: .info, title: "全局默认策略 → \(tier.displayName)")
+    }
+
+    public func clearCustomPolicies() {
+        config.appPolicies.removeAll()
+        saveConfig()
+        lastStatusMessage = "已清空全部单独配置规则（全部回退至全局默认策略）"
+    }
+
+    public func refreshInstalledApps() {
+        samplerQueue.async { [weak self] in
+            let found = ProcessInspector.scanInstalledApps()
+            Task { @MainActor [weak self] in
+                self?.installedApps = found
+            }
+        }
+    }
+
+    public func pushPetPopup(kind: PetPopupEvent.Kind, title: String, detail: String? = nil, alert: SentinelAlert? = nil) {
+        latestPetPopup = PetPopupEvent(kind: kind, title: title, detail: detail, alert: alert)
+    }
+
     public func applyAIPowerUserPreset() {
         var added = 0
         for (bundleId, tier) in MemNapConfig.aiPowerUserRecommendations {
@@ -220,6 +285,7 @@ public final class AppController: ObservableObject {
         if freezeController.freeze(app: app) {
             frozenRecords = freezeController.currentRecords()
             lastStatusMessage = "已冻结 \(app.name)（切回窗口将自动瞬时唤醒）"
+            pushPetPopup(kind: .freeze, title: "已让 \(app.name) 打盹", detail: "切回窗口瞬时唤醒，不丢上下文")
             pollNow()
         }
     }
@@ -257,10 +323,30 @@ public final class AppController: ObservableObject {
         guard let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) else {
             return
         }
+        let appName = app.name
         let url = app.bundlePath.isEmpty ? nil : URL(fileURLWithPath: app.bundlePath)
-        freezeController.restartApp(bundleId: app.bundleId, rootPid: app.rootPid, bundleURL: url)
         alerts.removeAll { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }
-        lastStatusMessage = "正在温和重启 \(app.name)…"
+        lastStatusMessage = "正在温和重启 \(appName)（等待安全退出后自动重新拉起）…"
+        pushPetPopup(kind: .info, title: "正在温和重启 \(appName)…", detail: "大型应用退出需数秒，请稍候")
+
+        freezeController.restartApp(
+            bundleId: app.bundleId,
+            rootPid: app.rootPid,
+            bundleURL: url,
+            activateAfterLaunch: true
+        ) { [weak self] succeeded in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if succeeded {
+                    self.lastStatusMessage = "已重新启动 \(appName)"
+                    self.pushPetPopup(kind: .info, title: "\(appName) 已重新启动", detail: "内存已重新释放")
+                } else {
+                    self.lastStatusMessage = "\(appName) 退出超时或被弹窗拦截，未能自动拉起"
+                    self.pushPetPopup(kind: .info, title: "\(appName) 未能自动重启", detail: "如有未保存弹窗请确认后再手动打开")
+                }
+                self.pollNow()
+            }
+        }
     }
 
     public func dismissAlert(_ id: UUID) {
@@ -290,6 +376,7 @@ public final class AppController: ObservableObject {
                 case .success:
                     let label = hours > 0 ? "\(hours) 小时" : "手动关闭前"
                     self.lastStatusMessage = "合盖运行已开启（\(label) · 低电 ≤\(minBatt)% 自动恢复休眠）"
+                    self.pushPetPopup(kind: .clamshell, title: "安全合盖护航已开启（\(label)）", detail: "低电 ≤\(minBatt)% 或退出自动免密恢复")
                     self.pollNow()
                 case .failure(let err):
                     self.lastStatusMessage = "未能开启合盖运行：\(err.localizedDescription)"
@@ -302,6 +389,7 @@ public final class AppController: ObservableObject {
     public func disableClosedLid() {
         clamshellController.disableClosedLid()
         lastStatusMessage = "已关闭合盖运行，系统正在免密恢复正常休眠…"
+        pushPetPopup(kind: .clamshell, title: "合盖运行已关闭", detail: "系统正在免密恢复正常休眠")
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             self?.pollNow()
         }
@@ -408,6 +496,13 @@ public final class AppController: ObservableObject {
         self.openLidKeepAwake = clamshellController.openLidKeepAwake
         self.frozenRecords = freezeController.currentRecords()
 
+        if clamshell.residualSleepDisabledDetected && !notifiedResidualSleep {
+            notifiedResidualSleep = true
+            pushPetPopup(kind: .alert, title: "检测到合盖休眠残留禁用", detail: "点桌宠或菜单栏即可一键恢复正常休眠")
+        } else if !clamshell.residualSleepDisabledDetected {
+            notifiedResidualSleep = false
+        }
+
         let actions = policyEngine.evaluate(apps: apps, system: system, config: config, now: now)
         for action in actions {
             handlePolicyAction(action, apps: apps, now: now)
@@ -417,15 +512,18 @@ public final class AppController: ObservableObject {
 
     private func handlePolicyAction(_ action: PolicyAction, apps: [AppSnapshot], now: TimeInterval) {
         switch action {
-        case let .freeze(bundleId, _, _):
+        case let .freeze(bundleId, name, _):
             if let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) {
-                _ = freezeController.freeze(app: app, now: now)
+                if freezeController.freeze(app: app, now: now) {
+                    pushPetPopup(kind: .freeze, title: "已冻结后台闲置：\(name)", detail: "切回窗口将毫秒级自动唤醒")
+                }
             }
 
         case let .autoQuit(bundleId, name, _):
             if let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) {
                 if freezeController.gracefulQuit(bundleId: app.bundleId, rootPid: app.rootPid) {
                     lastStatusMessage = "已温和退出闲置应用：\(name)"
+                    pushPetPopup(kind: .info, title: "已温和退出闲置：\(name)", detail: "已释放内存与 Swap")
                 }
             }
 
@@ -470,6 +568,7 @@ public final class AppController: ObservableObject {
         if alerts.count > 6 {
             alerts = Array(alerts.prefix(6))
         }
+        pushPetPopup(kind: .alert, title: alert.title, detail: alert.detail, alert: alert)
         sendNotification(title: alert.title, body: alert.detail)
     }
 

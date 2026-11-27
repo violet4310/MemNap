@@ -1,8 +1,18 @@
+import AppKit
 import MemNapCore
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var controller: AppController
+
+    @State private var searchQuery = ""
+    @State private var appFilter: AppFilter = .all
+
+    private enum AppFilter: String, CaseIterable {
+        case all = "全部"
+        case custom = "已自定义"
+        case running = "运行中"
+    }
 
     private var palette: ThemePalette { controller.config.theme.palette }
     private var totalRAMGB: Double { max(4.0, controller.system.totalRAMGB) }
@@ -11,26 +21,380 @@ struct SettingsView: View {
         ZStack {
             ThemedCanvasBackground(palette: palette)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    themeSection
-                    adaptiveRatioSection
-                    cadenceSection
-                    guardSection
-                    if controller.system.battery.present || controller.clamshellStatus.active {
-                        clamshellGuardSection
+            VStack(spacing: 0) {
+                // Top Segmented Tab Bar
+                HStack(spacing: 6) {
+                    ForEach(SettingsTab.allCases, id: \.self) { tab in
+                        let selected = controller.selectedSettingsTab == tab
+                        TactileFXButton(palette: palette) {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                controller.selectedSettingsTab = tab
+                            }
+                            if tab == .apps {
+                                controller.refreshInstalledApps()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: tab == .general ? "slider.horizontal.3" : "square.grid.2x2")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(tab.title)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selected ? .white : palette.textSecondary)
+                            .background(
+                                Group {
+                                    if selected {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accentGradient)
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.cardFill)
+                                    }
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(palette.cardBorderGradient, lineWidth: 0.75)
+                            )
+                        }
                     }
-                    generalSection
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                if controller.selectedSettingsTab == .general {
+                    generalTabBody
+                } else {
+                    allAppsTabBody
+                }
             }
 
             ThemeRippleOverlay(theme: controller.config.theme)
         }
-        .frame(width: 500, height: 620)
+        .frame(width: 540, height: 640)
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
+        .onAppear {
+            if controller.installedApps.isEmpty {
+                controller.refreshInstalledApps()
+            }
+        }
     }
+
+    // MARK: - Tab 1: General & Guards
+
+    private var generalTabBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                themeSection
+                adaptiveRatioSection
+                cadenceSection
+                guardSection
+                if controller.system.battery.present || controller.clamshellStatus.active {
+                    clamshellGuardSection
+                }
+                generalSection
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+    }
+
+    // MARK: - Tab 2: Global Default Policy + All Installed Mac Apps
+
+    private var allAppsTabBody: some View {
+        let items = mergedAppRows()
+
+        return VStack(alignment: .leading, spacing: 11) {
+            // 1) Global Default Policy Card
+            VStack(alignment: .leading, spacing: 8) {
+                sectionTitle(
+                    "全局默认策略（管所有未单独配置的应用）",
+                    subtitle: "无需逐个设置，设置后电脑上所有未加入自定义名单的软件都会按此规则执行"
+                )
+
+                HStack(spacing: 6) {
+                    ForEach([PolicyTier.observe, .freeze, .autoQuit], id: \.self) { tier in
+                        let selected = controller.config.defaultPolicy == tier
+                        TactileFXButton(palette: palette) {
+                            controller.setDefaultPolicy(tier)
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(tier.displayName)
+                                    .font(.system(size: 11.5, weight: .bold))
+                                Text(defaultTierHint(tier))
+                                    .font(.system(size: 9))
+                                    .opacity(0.88)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selected ? .white : palette.textPrimary)
+                            .background(
+                                Group {
+                                    if selected {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.accentGradient)
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.cardElevatedFill)
+                                    }
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(palette.cardBorderGradient, lineWidth: 0.75)
+                            )
+                        }
+                    }
+                }
+
+                Text(defaultPolicyExplanation(controller.config.defaultPolicy))
+                    .font(.system(size: 10))
+                    .foregroundStyle(palette.accentPrimary)
+            }
+            .glassCard(palette, cornerRadius: 14, padding: 12)
+
+            // 2) All Installed & Running Apps Filter + Search Card
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.textTertiary)
+                        TextField("搜索本机全部应用（含未启动应用）…", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.textPrimary)
+                        if !searchQuery.isEmpty {
+                            Button {
+                                searchQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.textTertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5.5)
+                    .background(palette.cardElevatedFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(palette.cardBorderGradient, lineWidth: 0.7))
+
+                    pillButton("AI 预设") {
+                        controller.applyAIPowerUserPreset()
+                    }
+                    pillButton("刷新") {
+                        controller.refreshInstalledApps()
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(AppFilter.allCases, id: \.self) { f in
+                        let sel = appFilter == f
+                        Button {
+                            appFilter = f
+                        } label: {
+                            Text(filterTitle(f))
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .foregroundStyle(sel ? .white : palette.textSecondary)
+                                .background(
+                                    Group {
+                                        if sel {
+                                            Capsule().fill(palette.accentGradient)
+                                        } else {
+                                            Capsule().fill(palette.cardElevatedFill)
+                                        }
+                                    }
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    if !controller.config.appPolicies.isEmpty {
+                        Button("清空自定义") {
+                            controller.clearCustomPolicies()
+                        }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.alertFg)
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(items) { row in
+                            installedAppRow(row)
+                        }
+                    }
+                    .padding(.trailing, 2)
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .glassCard(palette, cornerRadius: 14, padding: 12)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
+    private struct MergedAppRow: Identifiable {
+        var id: String { bundleId.lowercased() }
+        let bundleId: String
+        let name: String
+        let bundlePath: String
+        let isRunning: Bool
+        let runningPid: Int32
+    }
+
+    private func mergedAppRows() -> [MergedAppRow] {
+        var map: [String: MergedAppRow] = [:]
+
+        for inst in controller.installedApps {
+            let key = inst.bundleId.lowercased()
+            map[key] = MergedAppRow(
+                bundleId: inst.bundleId,
+                name: inst.name,
+                bundlePath: inst.bundlePath,
+                isRunning: false,
+                runningPid: 0
+            )
+        }
+
+        for run in controller.apps where !run.isProtectedSystemApp {
+            let key = run.bundleId.lowercased()
+            map[key] = MergedAppRow(
+                bundleId: run.bundleId,
+                name: run.name,
+                bundlePath: run.bundlePath.isEmpty ? (map[key]?.bundlePath ?? "") : run.bundlePath,
+                isRunning: true,
+                runningPid: run.rootPid
+            )
+        }
+
+        // Also include saved custom policies whose apps might live in non-standard folders
+        for (key, _) in controller.config.appPolicies where map[key] == nil {
+            let nice = key.split(separator: ".").last.map(String.init) ?? key
+            map[key] = MergedAppRow(bundleId: key, name: nice, bundlePath: "", isRunning: false, runningPid: 0)
+        }
+
+        let needle = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = map.values.filter { row in
+            switch appFilter {
+            case .all: break
+            case .custom:
+                if !controller.config.hasCustomPolicy(for: row.bundleId) { return false }
+            case .running:
+                if !row.isRunning { return false }
+            }
+            if !needle.isEmpty {
+                return row.name.lowercased().contains(needle) || row.bundleId.lowercased().contains(needle)
+            }
+            return true
+        }
+
+        return filtered.sorted { a, b in
+            if a.isRunning != b.isRunning { return a.isRunning }
+            let ac = controller.config.hasCustomPolicy(for: a.bundleId)
+            let bc = controller.config.hasCustomPolicy(for: b.bundleId)
+            if ac != bc { return ac }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+    }
+
+    private func installedAppRow(_ row: MergedAppRow) -> some View {
+        let effectiveTier = controller.config.policy(for: row.bundleId)
+        let isCustom = controller.config.hasCustomPolicy(for: row.bundleId)
+        let snap = AppSnapshot(
+            bundleId: row.bundleId,
+            name: row.name,
+            rootPid: row.runningPid,
+            rootStartTimeSec: 0,
+            bundlePath: row.bundlePath,
+            members: []
+        )
+        let icon = AppIconCache.shared.icon(for: snap)
+
+        return HStack(spacing: 8) {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 22, height: 22)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 5) {
+                    Text(row.name)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                    if row.isRunning {
+                        Circle().fill(palette.accentPrimary).frame(width: 5.5, height: 5.5)
+                    }
+                    Text(isCustom ? "自定义" : "跟随默认")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .padding(.horizontal, 4.5).padding(.vertical, 1)
+                        .background(
+                            (isCustom ? palette.accentPrimary : palette.textTertiary).opacity(0.15),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isCustom ? palette.accentPrimary : palette.textTertiary)
+                }
+                Text(row.bundleId)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(palette.textTertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Picker("", selection: Binding(
+                get: { effectiveTier },
+                set: { controller.setPolicy($0, for: row.bundleId) }
+            )) {
+                ForEach(PolicyTier.allCases, id: \.self) { t in
+                    Text(t.displayName).tag(t)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.mini)
+            .frame(width: 74)
+        }
+        .hoverGlowRow(palette, isHighlighted: isCustom)
+    }
+
+    private func filterTitle(_ f: AppFilter) -> String {
+        switch f {
+        case .all: return "全部 (\(max(controller.installedApps.count, controller.apps.count)))"
+        case .custom: return "已自定义 (\(controller.config.appPolicies.count))"
+        case .running: return "运行中 (\(controller.apps.count))"
+        }
+    }
+
+    private func defaultTierHint(_ tier: PolicyTier) -> String {
+        switch tier {
+        case .observe: return "仅监控不动手"
+        case .freeze: return "闲置自动冻结"
+        case .autoQuit: return "非白名单自动退"
+        case .keepAlive: return "永不处理"
+        }
+    }
+
+    private func defaultPolicyExplanation(_ tier: PolicyTier) -> String {
+        switch tier {
+        case .observe:
+            return "当前为最保守模式：只有你单独设为「冻结/自动退」的应用才会被自动管理。"
+        case .freeze:
+            return "除设为「永活 / 观望」与系统核心软件外，所有其他后台安静应用都会自动冻结（切回瞬醒）。"
+        case .autoQuit:
+            return "白名单模式：你设为「永活 / 冻结 / 观望」的软件会留着，其余任意非白名单软件闲置后自动温和退出。"
+        case .keepAlive:
+            return "全部保持常驻，不自动冻结或退出。"
+        }
+    }
+
+    // MARK: - General Tab Sections
 
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -69,7 +433,7 @@ struct SettingsView: View {
                     Text("显示桌面小宠物（Nappy）")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(palette.textPrimary)
-                    Text("可自由拖动、点击弹跳出特效并显示实时内存气泡，右键可一键隐藏")
+                    Text("异常膨胀、冻结、合盖倒计时自动弹小窗，消失后点击桌宠随时回看，右键可直达主界面")
                         .font(.system(size: 9.5))
                         .foregroundStyle(palette.textSecondary)
                 }

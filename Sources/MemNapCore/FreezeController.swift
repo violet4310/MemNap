@@ -226,22 +226,69 @@ public final class FreezeController: @unchecked Sendable {
         return running.terminate()
     }
 
-    /// Graceful restart for bloated apps (only when user explicitly clicks Restart or enables optional setting).
-    public func restartApp(bundleId: String, rootPid: Int32, bundleURL: URL?) {
+    /// Graceful restart for bloated apps (waits up to 25s for large Electron/IDE apps to flush & exit,
+    /// pauses briefly for SingletonLock cleanup, then relaunches cleanly with `/usr/bin/open` fallback).
+    public func restartApp(
+        bundleId: String,
+        rootPid: Int32,
+        bundleURL: URL?,
+        activateAfterLaunch: Bool = true,
+        completion: (@Sendable (Bool) -> Void)? = nil
+    ) {
         _ = thaw(bundleId: bundleId)
-        guard let running = NSRunningApplication(processIdentifier: rootPid) else { return }
+        guard let running = NSRunningApplication(processIdentifier: rootPid) else {
+            completion?(false)
+            return
+        }
         let appURL = bundleURL ?? running.bundleURL
-        running.terminate()
-        guard let targetURL = appURL else { return }
+        let terminatedReq = running.terminate()
+        guard terminatedReq, let targetURL = appURL else {
+            completion?(false)
+            return
+        }
+
         DispatchQueue.global(qos: .userInitiated).async {
-            let deadline = Date().addingTimeInterval(6.0)
-            while !running.isTerminated && Date() < deadline {
-                usleep(150_000)
+            // Large Electron/IDE apps (3–4 GB, 15+ helpers) frequently take 8–18s to finish shutting down cleanly
+            let deadline = Date().addingTimeInterval(25.0)
+            while Date() < deadline {
+                let pidAlive = (kill(rootPid, 0) == 0) || (errno == EPERM)
+                if running.isTerminated && !pidAlive {
+                    break
+                }
+                usleep(200_000)
             }
-            guard running.isTerminated else { return }
-            let cfg = NSWorkspace.OpenConfiguration()
-            cfg.activates = false
-            NSWorkspace.shared.openApplication(at: targetURL, configuration: cfg) { _, _ in }
+
+            let stillAlive = (kill(rootPid, 0) == 0) && !running.isTerminated
+            guard !stillAlive else {
+                completion?(false)
+                return
+            }
+
+            // Allow Electron single-instance lockfiles / IPC sockets to unlink cleanly before relaunching
+            usleep(850_000)
+
+            DispatchQueue.main.async {
+                let cfg = NSWorkspace.OpenConfiguration()
+                cfg.activates = activateAfterLaunch
+                cfg.createsNewApplicationInstance = false
+                NSWorkspace.shared.openApplication(at: targetURL, configuration: cfg) { launched, error in
+                    if launched != nil && error == nil {
+                        completion?(true)
+                        return
+                    }
+                    // Fallback via `/usr/bin/open` in case LaunchServices rejected a rapid relaunch
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                    proc.arguments = activateAfterLaunch ? ["-a", targetURL.path] : ["-g", "-a", targetURL.path]
+                    do {
+                        try proc.run()
+                        proc.waitUntilExit()
+                        completion?(proc.terminationStatus == 0)
+                    } catch {
+                        completion?(false)
+                    }
+                }
+            }
         }
     }
 

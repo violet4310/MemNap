@@ -53,7 +53,7 @@ struct MenuBarView: View {
     private var palette: ThemePalette { controller.config.theme.palette }
 
     private var visibleApps: [AppSnapshot] {
-        showAllApps ? controller.apps : Array(controller.apps.prefix(9))
+        showAllApps ? controller.apps : Array(controller.apps.prefix(5))
     }
 
     private var ramUsedFraction: Double {
@@ -412,7 +412,7 @@ struct MenuBarView: View {
                 ScrollView {
                     alertRows
                 }
-                .frame(maxHeight: 130)
+                .frame(height: 132)
             } else {
                 alertRows
             }
@@ -597,7 +597,7 @@ struct MenuBarView: View {
                 ScrollView {
                     frozenRows
                 }
-                .frame(maxHeight: 96)
+                .frame(height: 102)
             } else {
                 frozenRows
             }
@@ -645,7 +645,11 @@ struct MenuBarView: View {
     // MARK: - Running Apps List
 
     private var runningAppsCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let maxListHeight: CGFloat = showAllApps ? 340 : 230
+        let estimatedHeight = CGFloat(max(1, visibleApps.count)) * 46
+        let listHeight = min(maxListHeight, max(54, estimatedHeight))
+
+        return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("运行中应用 (\(controller.apps.count))")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -667,9 +671,11 @@ struct MenuBarView: View {
                         .background(palette.accentGradient, in: Capsule())
                     }
                 }
-                if controller.apps.count > 9 {
+                if controller.apps.count > 5 {
                     TactileFXButton(palette: palette) {
-                        showAllApps.toggle()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllApps.toggle()
+                        }
                     } label: {
                         Text(showAllApps ? "收起" : "展开全部")
                             .font(.system(size: 10, weight: .medium))
@@ -677,16 +683,35 @@ struct MenuBarView: View {
                             .padding(.horizontal, 4)
                     }
                 }
-            }
-
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(visibleApps, id: \.rootPid) { app in
-                        appRow(app)
-                    }
+                TactileFXButton(palette: palette) {
+                    AppWindowRouter.shared.openSettings(controller: controller, tab: .apps)
+                } label: {
+                    Text("管全部应用")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .foregroundStyle(palette.textSecondary)
+                        .background(palette.cardElevatedFill, in: Capsule())
                 }
             }
-            .frame(maxHeight: 236)
+
+            if visibleApps.isEmpty {
+                Text("正在读取运行中的应用…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 14)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(visibleApps, id: \.rootPid) { app in
+                            appRow(app)
+                        }
+                    }
+                    .padding(.trailing, 2)
+                }
+                .frame(height: listHeight)
+            }
         }
         .glassCard(palette, cornerRadius: 12, padding: 10)
     }
@@ -806,8 +831,7 @@ struct MenuBarView: View {
     private var footerBar: some View {
         HStack(spacing: 7) {
             footerAction("设置", icon: "slider.horizontal.3") {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "settings")
+                AppWindowRouter.shared.openSettings(controller: controller, tab: .general)
             }
             footerAction("说明书", icon: "book.closed") {
                 controller.openUserGuide()

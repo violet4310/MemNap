@@ -3,6 +3,21 @@ import CoreAudio
 import Darwin
 import Foundation
 
+public struct InstalledAppInfo: Sendable, Equatable, Identifiable {
+    public var id: String { bundleId.lowercased() }
+    public let bundleId: String
+    public let name: String
+    public let bundlePath: String
+    public let isProtectedSystemApp: Bool
+
+    public init(bundleId: String, name: String, bundlePath: String, isProtectedSystemApp: Bool) {
+        self.bundleId = bundleId
+        self.name = name
+        self.bundlePath = bundlePath
+        self.isProtectedSystemApp = isProtectedSystemApp
+    }
+}
+
 public final class ProcessInspector: @unchecked Sendable {
     private struct CpuSample {
         let startTimeSec: Int64
@@ -151,6 +166,55 @@ public final class ProcessInspector: @unchecked Sendable {
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size else { return nil }
         return (Int64(bsd.pbi_start_tvsec), bsd.pbi_status == UInt32(SSTOP))
+    }
+
+    /// Scans `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, and `~/Applications`
+    /// so users can configure policies for ALL installed Mac apps (even when not currently running).
+    public static func scanInstalledApps() -> [InstalledAppInfo] {
+        let fm = FileManager.default
+        let roots: [URL] = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
+            fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
+        ]
+
+        var byId: [String: InstalledAppInfo] = [:]
+        for root in roots {
+            guard let items = try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for url in items where url.pathExtension.lowercased() == "app" {
+                let plistURL = url.appendingPathComponent("Contents/Info.plist")
+                guard let plist = NSDictionary(contentsOf: plistURL),
+                      let bundleId = (plist["CFBundleIdentifier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !bundleId.isEmpty else {
+                    continue
+                }
+                let key = bundleId.lowercased()
+                if byId[key] != nil { continue }
+                let protected = isProtectedSystemBundle(bundleId, bundlePath: url.path)
+                if protected || key.hasPrefix("dev.memnap.") { continue }
+
+                let fallbackName = url.deletingPathExtension().lastPathComponent
+                let displayName = fm.displayName(atPath: url.path)
+                    .replacingOccurrences(of: ".app", with: "", options: [.anchored, .backwards])
+                let rawName = (plist["CFBundleDisplayName"] as? String)
+                    ?? (plist["CFBundleName"] as? String)
+                    ?? fallbackName
+                let name = displayName.isEmpty ? rawName : displayName
+
+                byId[key] = InstalledAppInfo(
+                    bundleId: bundleId,
+                    name: name,
+                    bundlePath: url.path,
+                    isProtectedSystemApp: protected
+                )
+            }
+        }
+        return byId.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private struct RawProc {

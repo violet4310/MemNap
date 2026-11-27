@@ -211,6 +211,8 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     public var showDesktopPet: Bool = true
     public var petPositionX: Double? = nil
     public var petPositionY: Double? = nil
+    /// Default policy for any app not explicitly configured in `appPolicies`.
+    public var defaultPolicy: PolicyTier = .observe
     /// Map of lowercased bundleId -> PolicyTier
     public var appPolicies: [String: PolicyTier] = [:]
 
@@ -219,7 +221,8 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         case busyCpuPercent, busyMemberCpuPercent, busyDiskIOBytesPerTick, quietSamplesRequired
         case pressureAccelerate, pressureSwapRatio, runawayCpuPercent, runawayCpuSeconds
         case memoryBloatRamRatio, bloatAlertCooldownSeconds, allowOptionalAutoRestartOnBloat
-        case clamshellMinBatteryPercent, clamshellRequireACPower, showDesktopPet, petPositionX, petPositionY, appPolicies
+        case clamshellMinBatteryPercent, clamshellRequireACPower, showDesktopPet, petPositionX, petPositionY
+        case defaultPolicy, appPolicies
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -290,10 +293,17 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         self.petPositionX = try c.decodeIfPresent(Double.self, forKey: .petPositionX)
         self.petPositionY = try c.decodeIfPresent(Double.self, forKey: .petPositionY)
 
+        if let rawDefault = try c.decodeIfPresent(String.self, forKey: .defaultPolicy),
+           let parsedDefault = PolicyTier(rawValue: rawDefault.lowercased()) {
+            self.defaultPolicy = parsedDefault
+        } else {
+            self.defaultPolicy = d.defaultPolicy
+        }
+
         if let rawPolicies = try c.decodeIfPresent([String: String].self, forKey: .appPolicies) {
             var normalized: [String: PolicyTier] = [:]
             for (k, v) in rawPolicies {
-                if let tier = PolicyTier(rawValue: v.lowercased()), tier != .observe {
+                if let tier = PolicyTier(rawValue: v.lowercased()), tier != self.defaultPolicy {
                     normalized[k.lowercased()] = tier
                 }
             }
@@ -331,12 +341,16 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     }
 
     public func policy(for bundleId: String) -> PolicyTier {
-        appPolicies[bundleId.lowercased()] ?? .observe
+        appPolicies[bundleId.lowercased()] ?? defaultPolicy
+    }
+
+    public func hasCustomPolicy(for bundleId: String) -> Bool {
+        appPolicies[bundleId.lowercased()] != nil
     }
 
     public mutating func setPolicy(_ tier: PolicyTier, for bundleId: String) {
         let key = bundleId.lowercased()
-        if tier == .observe {
+        if tier == defaultPolicy {
             appPolicies.removeValue(forKey: key)
         } else {
             appPolicies[key] = tier

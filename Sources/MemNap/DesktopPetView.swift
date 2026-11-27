@@ -9,10 +9,15 @@ struct PetWindowHooks {
     var commit: @MainActor () -> Void
 }
 
+private enum PetBubbleMode: Equatable {
+    case hidden
+    case popup(PetPopupEvent)
+    case hub
+}
+
 struct DesktopPetView: View {
     @ObservedObject var controller: AppController
     let hooks: PetWindowHooks
-    var initialShowHUD: Bool = false
 
     @State private var blinking = false
     @State private var breathingUp = false
@@ -23,12 +28,13 @@ struct DesktopPetView: View {
     @State private var bounceTrigger = 0
     @State private var burstStart: Date?
     @State private var gazeOffset: CGSize = .zero
-    @State private var showHUD = false
-    @State private var hudToken = 0
+    @State private var bubbleMode: PetBubbleMode = .hidden
+    @State private var bubbleToken = 0
+    @State private var hoveringBubble = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let canvas = CGSize(width: 210, height: 176)
-    private let petCenter = CGPoint(x: 105, y: 126)
+    private let canvas = CGSize(width: 288, height: 278)
+    private let petCenter = CGPoint(x: 144, y: 222)
 
     private var palette: ThemePalette { controller.config.theme.palette }
     private var radiant: Bool { if case .radiant = controller.config.theme { true } else { false } }
@@ -41,13 +47,11 @@ struct DesktopPetView: View {
     var body: some View {
         Group {
             if needsActiveTimeline {
-                // Adaptive frame rate: 30fps during 0.9s click burst, low-power 12fps for gentle Zzz / moon orbit
                 let interval = burstStart != nil ? (1.0 / 30.0) : (1.0 / 12.0)
                 TimelineView(.animation(minimumInterval: interval)) { ctx in
                     stage(now: ctx.date, t: ctx.date.timeIntervalSinceReferenceDate)
                 }
             } else {
-                // Zero-CPU idle state driven smoothly by CoreAnimation GPU repeatForever breathing
                 stage(now: Date(), t: 0)
             }
         }
@@ -58,10 +62,19 @@ struct DesktopPetView: View {
                 breathingUp = true
             }
         }
+        .onChange(of: controller.latestPetPopup?.id) { _, _ in
+            guard let evt = controller.latestPetPopup else { return }
+            bounce(evt.kind == .alert ? .jump : .hop)
+            if evt.kind == .alert { burstStart = Date(); scheduleBurstClear() }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                bubbleMode = .popup(evt)
+            }
+            bubbleToken += 1
+        }
         .task { await blinkLoop() }
         .task { await gazeLoop() }
         .task(id: stressed) { await hopLoop() }
-        .task(id: hudToken) { await hudTimeout() }
+        .task(id: bubbleToken) { await bubbleTimeout() }
     }
 
     private func stage(now: Date, t: Double) -> some View {
@@ -70,14 +83,257 @@ struct DesktopPetView: View {
             pet(t: t).position(petCenter)
             if sleeping && !isDragging { zzz(t: t).position(petCenter) }
             if controller.clamshellStatus.active { moon(t: t) }
-            if showHUD || initialShowHUD {
-                hud.position(x: canvas.width / 2, y: 34)
-                    .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+
+            // Unread alert badge dot on pet's top-right when bubble is hidden
+            if bubbleMode == .hidden && (!controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected) {
+                Circle()
+                    .fill(palette.alertFg)
+                    .frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    .shadow(color: palette.alertFg.opacity(0.8), radius: 4)
+                    .position(x: petCenter.x + 28, y: petCenter.y - 34)
+                    .allowsHitTesting(false)
+            }
+
+            // Floating Speech Bubble anchored cleanly above Nappy
+            if bubbleMode != .hidden {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 4)
+                    bubbleCard
+                        .onHover { inside in
+                            hoveringBubble = inside
+                            if !inside { bubbleToken += 1 }
+                        }
+                    Color.clear.frame(height: 112).allowsHitTesting(false)
+                }
+                .padding(.horizontal, 10)
+                .transition(.scale(scale: 0.72, anchor: .bottom).combined(with: .opacity))
             }
         }
     }
 
-    // MARK: Pet
+    // MARK: - Smart Speech Bubble (Auto-Popups & Click-to-Recall Hub)
+
+    @ViewBuilder
+    private var bubbleCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
+            switch bubbleMode {
+            case .hidden:
+                EmptyView()
+
+            case .popup(let evt):
+                popupContent(evt)
+
+            case .hub:
+                hubContent
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 264, alignment: .leading)
+        .background {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(radiant ? Color(hex: 0x0D1122, opacity: 0.86) : Color(hex: 0xFAF8F4, opacity: 0.94))
+            }
+        }
+        .overlay(shape.strokeBorder(palette.accentPrimary.opacity(0.42), lineWidth: 0.85))
+        .shadow(color: .black.opacity(radiant ? 0.36 : 0.14), radius: 10, y: 4)
+        .preferredColorScheme(palette.colorScheme)
+    }
+
+    private func popupContent(_ evt: PetPopupEvent) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: popupIcon(evt.kind))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(evt.kind == .alert ? palette.alertFg : palette.accentPrimary)
+                Text(evt.title)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(2)
+                Spacer(minLength: 2)
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) { bubbleMode = .hidden }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(palette.textTertiary)
+                        .padding(2)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let detail = evt.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(2)
+            }
+
+            if let alert = evt.alert {
+                HStack(spacing: 6) {
+                    if alert.suggestRestart {
+                        hudButton("温和重启", icon: "arrow.clockwise", tint: palette.alertFg) {
+                            controller.restartApp(bundleId: alert.bundleId)
+                            withAnimation { bubbleMode = .hidden }
+                        }
+                    }
+                    hudButton("忽略", icon: "checkmark", tint: palette.textSecondary) {
+                        controller.dismissAlert(alert.id)
+                        withAnimation { bubbleMode = .hidden }
+                    }
+                    Spacer()
+                    hudButton("详情", icon: "macwindow", tint: palette.accentPrimary) {
+                        AppWindowRouter.shared.openDashboard(controller: controller)
+                    }
+                }
+            } else if controller.clamshellStatus.residualSleepDisabledDetected {
+                hudButton("一键恢复正常休眠", icon: "moon.zzz.fill", tint: palette.alertFg) {
+                    controller.restoreResidualSleep()
+                    withAnimation { bubbleMode = .hidden }
+                }
+            }
+        }
+    }
+
+    private var hubContent: some View {
+        let s = controller.system
+        let pct = s.totalRAMGB > 0 ? Int((s.usedRAMGB / s.totalRAMGB * 100).rounded()) : 0
+
+        return VStack(alignment: .leading, spacing: 6) {
+            // 1) System telemetry header
+            HStack(spacing: 5) {
+                Circle().fill(palette.pressureColor(s.pressure)).frame(width: 6.5, height: 6.5)
+                Text("RAM \(pct)% · Swap \(s.swapUsedGB, format: .number.precision(.fractionLength(1)))G")
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                if !controller.frozenRecords.isEmpty {
+                    Text("冻 \(controller.frozenRecords.count)")
+                        .font(.system(size: 9, weight: .bold))
+                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                        .background(palette.frozenBg, in: Capsule())
+                        .foregroundStyle(palette.frozenFg)
+                }
+            }
+
+            // 2) Active Clamshell Countdown OR Residual Warning
+            if controller.clamshellStatus.active {
+                HStack(spacing: 5) {
+                    Image(systemName: "moon.zzz.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(palette.clamshellFg)
+                    Text(clamshellShortLabel)
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(palette.clamshellFg)
+                    Spacer()
+                    hudButton("关闭", icon: "xmark", tint: palette.clamshellFg) {
+                        controller.disableClosedLid()
+                    }
+                }
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(palette.clamshellBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else if controller.clamshellStatus.residualSleepDisabledDetected {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(palette.alertFg)
+                    Text("合盖休眠残留禁用")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(palette.alertFg)
+                    Spacer()
+                    hudButton("恢复", icon: "moon.fill", tint: palette.alertFg) {
+                        controller.restoreResidualSleep()
+                    }
+                }
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(palette.alertBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            // 3) Active Alert recall (so dismissed auto-popups are always visible again on click!)
+            if let alert = controller.alerts.first {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: alert.kind == .runawayCPU ? "flame.fill" : "exclamationmark.circle.fill")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(palette.alertFg)
+                        Text(alert.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+                            .lineLimit(1)
+                        if controller.alerts.count > 1 {
+                            Text("+\(controller.alerts.count - 1)")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(palette.alertFg)
+                        }
+                    }
+                    HStack(spacing: 5) {
+                        if alert.suggestRestart {
+                            hudButton("温和重启", icon: "arrow.clockwise", tint: palette.alertFg) {
+                                controller.restartApp(bundleId: alert.bundleId)
+                            }
+                        }
+                        hudButton("忽略", icon: "xmark", tint: palette.textSecondary) {
+                            controller.dismissAlert(alert.id)
+                        }
+                    }
+                }
+                .padding(.horizontal, 7).padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.alertBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            // 4) Quick Actions Row
+            HStack(spacing: 5) {
+                hudButton("冻结后台", icon: "snowflake", tint: palette.frozenFg) { _ = controller.freezeEligibleNow() }
+                hudButton("全唤醒", icon: "sun.max.fill", tint: palette.accentPrimary) { controller.thawAll() }
+                Spacer(minLength: 0)
+                hudButton("主界面", icon: "macwindow", tint: palette.textSecondary) {
+                    AppWindowRouter.shared.openDashboard(controller: controller)
+                }
+            }
+        }
+    }
+
+    private var clamshellShortLabel: String {
+        if let exp = controller.clamshellStatus.expiresAt {
+            let rem = max(0, Int(exp - Date().timeIntervalSince1970))
+            return "合盖运行 · 剩 \(rem / 3600)h\(String(format: "%02d", (rem % 3600) / 60))m"
+        }
+        return "合盖运行护航中"
+    }
+
+    private func popupIcon(_ kind: PetPopupEvent.Kind) -> String {
+        switch kind {
+        case .alert: return "exclamationmark.triangle.fill"
+        case .freeze: return "snowflake"
+        case .clamshell: return "moon.zzz.fill"
+        case .info: return "sparkles"
+        }
+    }
+
+    private func hudButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            bounce(.hop)
+            bubbleToken += 1
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 8.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+            }
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(tint.opacity(0.18)))
+            .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Pet Character
 
     private func pet(t: Double) -> some View {
         let breathe: Double = reduceMotion ? 0 : (breathingUp ? 1.0 : -1.0)
@@ -238,7 +494,7 @@ struct DesktopPetView: View {
         return CGSize(width: dx * k, height: dy * k)
     }
 
-    // MARK: Effects
+    // MARK: - Effects
 
     @ViewBuilder private func burst(now: Date) -> some View {
         if !reduceMotion, let start = burstStart, case let p = now.timeIntervalSince(start) / 0.9, p >= 0, p < 1 {
@@ -294,48 +550,23 @@ struct DesktopPetView: View {
             .position(x: petCenter.x + cos(a) * 34, y: petCenter.y - 52 + sin(a) * 6)
     }
 
-    // MARK: HUD & Menu
-
-    private var hud: some View {
-        let s = controller.system
-        let pct = s.totalRAMGB > 0 ? Int((s.usedRAMGB / s.totalRAMGB * 100).rounded()) : 0
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return VStack(spacing: 5) {
-            HStack(spacing: 5) {
-                Circle().fill(palette.pressureColor(s.pressure)).frame(width: 6, height: 6)
-                Text("RAM \(pct)% · Swap \(s.swapUsedGB, format: .number.precision(.fractionLength(1)))G")
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(palette.textPrimary)
-            }
-            HStack(spacing: 6) {
-                hudButton("冻结后台", icon: "snowflake", tint: palette.frozenFg) { _ = controller.freezeEligibleNow() }
-                hudButton("全唤醒", icon: "sun.max.fill", tint: palette.accentPrimary) { controller.thawAll() }
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background { ZStack { shape.fill(.ultraThinMaterial); shape.fill(palette.cardFill) } }
-        .overlay(shape.strokeBorder(palette.accentPrimary.opacity(0.35), lineWidth: 0.7))
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-        .preferredColorScheme(palette.colorScheme)
-    }
-
-    private func hudButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button {
-            action(); bounce(.hop); hudToken += 1
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(tint.opacity(0.18)))
-                .foregroundStyle(tint)
-        }
-        .buttonStyle(.plain)
-    }
+    // MARK: - Context Menu (Direct Jump to MemNap Dashboard & All-Apps Settings)
 
     @ViewBuilder private var menu: some View {
+        Button {
+            AppWindowRouter.shared.openDashboard(controller: controller)
+        } label: {
+            Label("打开 MemNap 主界面", systemImage: "macwindow")
+        }
+        Button {
+            AppWindowRouter.shared.openSettings(controller: controller, tab: .apps)
+        } label: {
+            Label("全部应用规则与设置…", systemImage: "slider.horizontal.3")
+        }
+        Divider()
         Menu("切换主题") {
-            Button { switchTheme(.radiant) } label: { Label("绚烂", systemImage: radiant ? "checkmark" : "sparkles") }
-            Button { switchTheme(.serene) } label: { Label("宁静", systemImage: radiant ? "leaf" : "checkmark") }
+            Button { switchTheme(.radiant) } label: { Label("绚烂 · 极光科技", systemImage: radiant ? "checkmark" : "sparkles") }
+            Button { switchTheme(.serene) } label: { Label("宁静 · 宣纸浅瓷", systemImage: radiant ? "leaf" : "checkmark") }
         }
         Divider()
         Button("立即冻结闲置后台") { _ = controller.freezeEligibleNow() }
@@ -347,7 +578,7 @@ struct DesktopPetView: View {
         }
     }
 
-    // MARK: Interaction
+    // MARK: - Interaction
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -357,7 +588,10 @@ struct DesktopPetView: View {
                 if anchor == nil { anchor = a }
                 let dx = m.x - a.mouse.x, dy = m.y - a.mouse.y
                 if !isDragging, hypot(dx, dy) >= 4 {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { isDragging = true; showHUD = false }
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
+                        isDragging = true
+                        bubbleMode = .hidden
+                    }
                 }
                 guard isDragging else { return }
                 hooks.moveTo(CGPoint(x: a.origin.x + dx, y: a.origin.y + dy))
@@ -380,28 +614,22 @@ struct DesktopPetView: View {
     private func tap() {
         bounce(.jump)
         burstStart = Date()
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) { showHUD.toggle() }
-        if showHUD { hudToken += 1 }
-        // Clear burstStart after 0.95s so idle TimelineView powers completely down
+        scheduleBurstClear()
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.74)) {
+            if bubbleMode == .hub {
+                bubbleMode = .hidden
+            } else {
+                bubbleMode = .hub
+            }
+        }
+        if bubbleMode != .hidden { bubbleToken += 1 }
+    }
+
+    private func scheduleBurstClear() {
         let startStamp = burstStart
         Task {
             try? await Task.sleep(for: .milliseconds(950))
             if burstStart == startStamp { burstStart = nil }
-        }
-    }
-
-    private func gazeLoop() async {
-        while await nap(0.22) {
-            guard !reduceMotion, !isDragging, !sleeping else {
-                if gazeOffset != .zero {
-                    withAnimation(.easeOut(duration: 0.2)) { gazeOffset = .zero }
-                }
-                continue
-            }
-            let next = gaze()
-            if abs(next.width - gazeOffset.width) > 0.15 || abs(next.height - gazeOffset.height) > 0.15 {
-                withAnimation(.easeOut(duration: 0.18)) { gazeOffset = next }
-            }
         }
     }
 
@@ -430,6 +658,21 @@ struct DesktopPetView: View {
         withAnimation(.easeOut(duration: 0.12)) { blinking = false }
     }
 
+    private func gazeLoop() async {
+        while await nap(0.22) {
+            guard !reduceMotion, !isDragging, !sleeping else {
+                if gazeOffset != .zero {
+                    withAnimation(.easeOut(duration: 0.2)) { gazeOffset = .zero }
+                }
+                continue
+            }
+            let next = gaze()
+            if abs(next.width - gazeOffset.width) > 0.15 || abs(next.height - gazeOffset.height) > 0.15 {
+                withAnimation(.easeOut(duration: 0.18)) { gazeOffset = next }
+            }
+        }
+    }
+
     private func hopLoop() async {
         guard stressed else { return }
         while await nap(Double.random(in: 3.2...5.5)) {
@@ -439,9 +682,12 @@ struct DesktopPetView: View {
         }
     }
 
-    private func hudTimeout() async {
-        guard showHUD, await nap(4.5) else { return }
-        withAnimation(.easeInOut(duration: 0.25)) { showHUD = false }
+    private func bubbleTimeout() async {
+        guard bubbleMode != .hidden else { return }
+        let waitSec: Double = if case .popup = bubbleMode { 7.5 } else { 7.0 }
+        guard await nap(waitSec) else { return }
+        guard !hoveringBubble else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { bubbleMode = .hidden }
     }
 
     private func nap(_ seconds: Double) async -> Bool {
@@ -458,7 +704,7 @@ private enum Bounce {
     case jump, hop, land
     var spec: (lift: CGFloat, squash: CGFloat, stretch: CGFloat, land: CGFloat) {
         switch self {
-        case .jump: (-30, 0.8, 1.14, 0.86)
+        case .jump: (-28, 0.8, 1.14, 0.86)
         case .hop: (-12, 0.9, 1.06, 0.93)
         case .land: (0, 0.82, 1.04, 0.95)
         }

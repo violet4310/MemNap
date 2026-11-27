@@ -88,6 +88,7 @@ struct MemNapTestRunner {
             ("MemNapConfig forward-compatible decoding, case-normalization & corrupt backup", testConfigForwardCompatAndBackup),
             ("clamshell root watchdog passes /bin/sh -n and uses zero /tmp paths", testClamshellWatchdogShSyntax),
             ("live ProcessInspector sees multiple running GUI apps accurately", testLiveProcessInspector),
+            ("global defaultPolicy applies to unlisted apps while keeping explicit overrides", testGlobalDefaultPolicyAndInstalledAppsScan),
         ]
 
         var passed = 0
@@ -388,5 +389,22 @@ struct MemNapTestRunner {
         if let finder = apps.first(where: { $0.bundleId.lowercased() == "com.apple.finder" }) {
             try expect(finder.isProtectedSystemApp, "Finder must be flagged isProtectedSystemApp")
         }
+    }
+
+    static func testGlobalDefaultPolicyAndInstalledAppsScan() throws {
+        var cfg = MemNapConfig()
+        cfg.defaultPolicy = .autoQuit
+        cfg.setPolicy(.keepAlive, for: "com.tencent.xinwechat")
+        cfg.setPolicy(.observe, for: "com.example.watchonly")
+
+        try expect(cfg.policy(for: "com.random.unlisted") == .autoQuit, "unlisted app should inherit defaultPolicy")
+        try expect(!cfg.hasCustomPolicy(for: "com.random.unlisted"), "unlisted app should not be marked custom")
+        try expect(cfg.policy(for: "com.tencent.xinwechat") == .keepAlive, "whitelist keepAlive should override default")
+        try expect(cfg.policy(for: "com.example.watchonly") == .observe, "explicit observe must persist when defaultPolicy != observe")
+        try expect(cfg.hasCustomPolicy(for: "com.example.watchonly"), "explicit observe override should be stored")
+
+        let installed = ProcessInspector.scanInstalledApps()
+        try expect(!installed.isEmpty, "expected installed macOS apps to be discovered")
+        try expect(!installed.contains(where: { $0.bundleId.lowercased() == "com.apple.finder" }), "protected core apps must be excluded from user rules list")
     }
 }

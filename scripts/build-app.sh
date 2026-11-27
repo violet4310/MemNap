@@ -4,7 +4,7 @@ set -eu
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="${MEMNAP_VERSION:-0.2.0}"
+VERSION="${MEMNAP_VERSION:-0.2.1}"
 ARCH="$(uname -m)"
 
 # Auto-detect matching CommandLineTools SDK when Xcode SDK is absent
@@ -64,7 +64,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

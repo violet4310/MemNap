@@ -7,7 +7,7 @@ import SwiftUI
 final class PetWindowController {
     static let shared = PetWindowController()
 
-    static let petSize = CGSize(width: 210, height: 176)
+    static let petSize = CGSize(width: 288, height: 278)
     private let margin: CGFloat = 28
     private var panel: NSPanel?
     private weak var controller: AppController?
