@@ -33,7 +33,7 @@ final class PetWindowController {
         panel?.orderOut(nil)
         self.controller = controller
 
-        let p = NSPanel(
+        let p = PetFloatingPanel(
             contentRect: NSRect(origin: .zero, size: Self.petSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -91,7 +91,13 @@ final class PetWindowController {
     }
 }
 
-/// Lets the very first click land on Nappy even though the panel never becomes key.
+/// Borderless non-activating panel that can still become key for first-click SwiftUI controls inside the bubble.
+private final class PetFloatingPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Lets the very first click land on Nappy even though the panel never activates the app.
 private final class PetHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -23,7 +23,6 @@ struct DesktopPetView: View {
     @State private var breathingUp = false
     @State private var isDragging = false
     @State private var tilt: Double = 0
-    @State private var anchor: DragAnchor?
     @State private var bounceKind: Bounce = .jump
     @State private var bounceTrigger = 0
     @State private var burstStart: Date?
@@ -394,9 +393,31 @@ struct DesktopPetView: View {
             .offset(y: floatY)
         }
         .frame(width: 96, height: 100)
-        .contentShape(Rectangle())
-        .gesture(dragGesture)
-        .contextMenu { menu }
+        .overlay {
+            PetMouseSurface(
+                onClick: { tap() },
+                onDragBegan: {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
+                        isDragging = true
+                        bubbleMode = .hidden
+                    }
+                },
+                onDragVelocity: { vx in
+                    tilt = tilt * 0.75 + max(-16, min(16, -vx * 1.8)) * 0.25
+                },
+                onDragEnded: {
+                    hooks.commit()
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) {
+                        isDragging = false
+                        tilt = 0
+                    }
+                    bounce(.land)
+                },
+                onRightClick: { event, view in
+                    popContextMenu(event: event, in: view)
+                }
+            )
+        }
     }
 
     private var shadowTint: Color { radiant ? Color.napCyan.opacity(0.32) : Color.black.opacity(0.14) }
@@ -502,66 +523,57 @@ struct DesktopPetView: View {
         return CGSize(width: dx * k, height: dy * k)
     }
 
-    // MARK: - Context Menu
+    // MARK: - Native AppKit Context Menu (guaranteed on borderless NSPanel)
 
-    @ViewBuilder private var menu: some View {
-        Button {
+    private func popContextMenu(event: NSEvent, in view: NSView) {
+        let menu = NSMenu()
+
+        menu.addItem(makeMenuItem("打开 MemNap 主界面") {
             AppWindowRouter.shared.openDashboard(controller: controller)
-        } label: {
-            Label("打开 MemNap 主界面", systemImage: "macwindow")
-        }
-        Button {
+        })
+        menu.addItem(makeMenuItem("全部应用规则与设置…") {
             AppWindowRouter.shared.openSettings(controller: controller, tab: .apps)
-        } label: {
-            Label("全部应用规则与设置…", systemImage: "slider.horizontal.3")
-        }
-        Divider()
-        Menu("切换主题") {
-            Button { switchTheme(.radiant) } label: { Label("绚烂 · 极光科技", systemImage: radiant ? "checkmark" : "sparkles") }
-            Button { switchTheme(.serene) } label: { Label("宁静 · 宣纸浅瓷", systemImage: radiant ? "leaf" : "checkmark") }
-        }
-        Divider()
-        Button("立即冻结闲置后台") { _ = controller.freezeEligibleNow() }
-        Button("全部唤醒") { controller.thawAll() }
-        Divider()
-        Button("隐藏桌面小宠物") {
+        })
+        menu.addItem(.separator())
+
+        let themeItem = NSMenuItem(title: "切换主题", action: nil, keyEquivalent: "")
+        let themeSub = NSMenu()
+        let radItem = makeMenuItem("✦ 绚烂 · 极光科技") { switchTheme(.radiant) }
+        radItem.state = radiant ? .on : .off
+        let serItem = makeMenuItem("◯ 宁静 · 宣纸浅瓷") { switchTheme(.serene) }
+        serItem.state = radiant ? .off : .on
+        themeSub.addItem(radItem)
+        themeSub.addItem(serItem)
+        themeItem.submenu = themeSub
+        menu.addItem(themeItem)
+
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("立即冻结闲置后台") {
+            _ = controller.freezeEligibleNow()
+            bounce(.hop)
+        })
+        menu.addItem(makeMenuItem("全部唤醒") {
+            controller.thawAll()
+            bounce(.hop)
+        })
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("隐藏桌面小宠物") {
             controller.setShowDesktopPet(false)
             PetWindowController.shared.hide()
-        }
+        })
+
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    private func makeMenuItem(_ title: String, action: @escaping @MainActor () -> Void) -> NSMenuItem {
+        let box = MenuActionBox(action: action)
+        let item = NSMenuItem(title: title, action: #selector(MenuActionBox.invoke), keyEquivalent: "")
+        item.target = box
+        item.representedObject = box // retains target while menu is open
+        return item
     }
 
     // MARK: - Interaction
-
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .onChanged { _ in
-                let m = NSEvent.mouseLocation
-                let a = anchor ?? DragAnchor(mouse: m, origin: hooks.frame()?.origin ?? .zero, lastX: m.x)
-                if anchor == nil { anchor = a }
-                let dx = m.x - a.mouse.x, dy = m.y - a.mouse.y
-                if !isDragging, hypot(dx, dy) >= 4 {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) {
-                        isDragging = true
-                        bubbleMode = .hidden
-                    }
-                }
-                guard isDragging else { return }
-                hooks.moveTo(CGPoint(x: a.origin.x + dx, y: a.origin.y + dy))
-                let v = m.x - (anchor?.lastX ?? m.x)
-                anchor?.lastX = m.x
-                tilt = tilt * 0.75 + max(-16, min(16, -v * 1.8)) * 0.25
-            }
-            .onEnded { _ in
-                anchor = nil
-                if isDragging {
-                    hooks.commit()
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { isDragging = false; tilt = 0 }
-                    bounce(.land)
-                } else {
-                    tap()
-                }
-            }
-    }
 
     private func tap() {
         bounce(.jump)
@@ -729,9 +741,101 @@ private struct PetMoonLayer: View {
     }
 }
 
+// MARK: - Native AppKit Mouse Surface (guaranteed first-click, drag, and right-click on borderless NSPanel)
+
+@MainActor
+private final class MenuActionBox: NSObject {
+    let action: @MainActor () -> Void
+    init(action: @escaping @MainActor () -> Void) { self.action = action }
+    @objc func invoke() { action() }
+}
+
+private struct PetMouseSurface: NSViewRepresentable {
+    var onClick: () -> Void
+    var onDragBegan: () -> Void
+    var onDragVelocity: (CGFloat) -> Void
+    var onDragEnded: () -> Void
+    var onRightClick: (NSEvent, NSView) -> Void
+
+    final class SurfaceView: NSView {
+        var onClick: () -> Void = {}
+        var onDragBegan: () -> Void = {}
+        var onDragVelocity: (CGFloat) -> Void = { _ in }
+        var onDragEnded: () -> Void = {}
+        var onRightClick: (NSEvent, NSView) -> Void = { _, _ in }
+
+        private var downAt: NSPoint?
+        private var originAtDown: NSPoint?
+        private var lastX: CGFloat = 0
+        private var dragging = false
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            let m = NSEvent.mouseLocation
+            downAt = m
+            lastX = m.x
+            originAtDown = window?.frame.origin
+            dragging = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start = downAt, let origin = originAtDown, let window else { return }
+            let now = NSEvent.mouseLocation
+            let dx = now.x - start.x
+            let dy = now.y - start.y
+            if !dragging {
+                guard hypot(dx, dy) >= 4 else { return }
+                dragging = true
+                onDragBegan()
+            }
+            window.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
+            let vx = now.x - lastX
+            lastX = now.x
+            onDragVelocity(vx)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            defer {
+                downAt = nil
+                originAtDown = nil
+            }
+            guard downAt != nil else { return }
+            if dragging {
+                dragging = false
+                onDragEnded()
+            } else {
+                onClick()
+            }
+        }
+
+        override func rightMouseDown(with event: NSEvent) {
+            onRightClick(event, self)
+        }
+    }
+
+    func makeNSView(context: Context) -> SurfaceView {
+        let v = SurfaceView()
+        sync(v)
+        return v
+    }
+
+    func updateNSView(_ nsView: SurfaceView, context: Context) {
+        sync(nsView)
+    }
+
+    private func sync(_ v: SurfaceView) {
+        v.onClick = onClick
+        v.onDragBegan = onDragBegan
+        v.onDragVelocity = onDragVelocity
+        v.onDragEnded = onDragEnded
+        v.onRightClick = onRightClick
+    }
+}
+
 // MARK: - Support types
 
-private struct DragAnchor { var mouse: CGPoint; var origin: CGPoint; var lastX: CGFloat }
 private struct PetMotion { var y: CGFloat = 0; var sx: CGFloat = 1; var sy: CGFloat = 1 }
 
 private enum Bounce {
