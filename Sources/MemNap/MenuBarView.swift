@@ -100,6 +100,7 @@ struct MenuBarView: View {
         }
         .padding(13)
         .frame(width: 416)
+        .fixedSize(horizontal: false, vertical: true)
         .background { ThemedCanvasBackground(palette: palette) }
         .overlay { ThemeRippleOverlay(theme: controller.config.theme) }
         .preferredColorScheme(palette.colorScheme)

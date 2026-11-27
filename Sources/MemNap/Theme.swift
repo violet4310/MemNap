@@ -159,6 +159,7 @@ struct ThemedCanvasBackground: View {
             )
             if radiant { MicroDotGrid() } else { SilkSheen() }
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
