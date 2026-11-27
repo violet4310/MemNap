@@ -71,38 +71,41 @@ struct MenuBarView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            topBar
+        ZStack(alignment: .top) {
+            ThemedCanvasBackground(palette: palette)
 
-            if controller.clamshellStatus.residualSleepDisabledDetected {
-                residualSleepBanner
+            VStack(alignment: .leading, spacing: 9) {
+                topBar
+
+                if controller.clamshellStatus.residualSleepDisabledDetected {
+                    residualSleepBanner
+                }
+
+                telemetryHeroCard
+
+                if let msg = controller.lastStatusMessage {
+                    statusToast(msg)
+                }
+
+                if !controller.alerts.isEmpty {
+                    alertsSection
+                }
+
+                clamshellCard
+
+                if !controller.frozenRecords.isEmpty {
+                    frozenSection
+                }
+
+                runningAppsCard
+
+                footerBar
             }
+            .padding(12)
 
-            telemetryHeroCard
-
-            if let msg = controller.lastStatusMessage {
-                statusToast(msg)
-            }
-
-            if !controller.alerts.isEmpty {
-                alertsSection
-            }
-
-            clamshellCard
-
-            if !controller.frozenRecords.isEmpty {
-                frozenSection
-            }
-
-            runningAppsCard
-
-            footerBar
+            ThemeRippleOverlay(theme: controller.config.theme)
         }
-        .padding(13)
-        .frame(width: 416)
-        .fixedSize(horizontal: false, vertical: true)
-        .background { ThemedCanvasBackground(palette: palette) }
-        .overlay { ThemeRippleOverlay(theme: controller.config.theme) }
+        .frame(width: 408)
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
     }
@@ -642,9 +645,9 @@ struct MenuBarView: View {
     // MARK: - Running Apps List
 
     private var runningAppsCard: some View {
-        let maxListHeight: CGFloat = showAllApps ? 340 : 230
-        let estimatedHeight = CGFloat(max(1, visibleApps.count)) * 46
-        let listHeight = min(maxListHeight, max(54, estimatedHeight))
+        let maxListHeight: CGFloat = showAllApps ? 248 : 196
+        let estimatedHeight = CGFloat(max(1, visibleApps.count)) * 43
+        let listHeight = min(maxListHeight, max(52, estimatedHeight))
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
