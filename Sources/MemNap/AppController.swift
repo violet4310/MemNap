@@ -1,0 +1,541 @@
+import AppKit
+import Foundation
+import MemNapCore
+import ServiceManagement
+import UserNotifications
+
+public struct SentinelAlert: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        case runawayCPU
+        case memoryBloat
+    }
+
+    public let id: UUID
+    public let kind: Kind
+    public let bundleId: String
+    public let appName: String
+    public let title: String
+    public let detail: String
+    public let suggestRestart: Bool
+    public let createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        kind: Kind,
+        bundleId: String,
+        appName: String,
+        title: String,
+        detail: String,
+        suggestRestart: Bool,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.bundleId = bundleId
+        self.appName = appName
+        self.title = title
+        self.detail = detail
+        self.suggestRestart = suggestRestart
+        self.createdAt = createdAt
+    }
+}
+
+@MainActor
+public final class AppController: ObservableObject {
+    public static let shared = AppController()
+
+    @Published public var system: SystemSnapshot = SystemSnapshot(
+        totalRAMGB: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0,
+        usedRAMGB: 0,
+        compressedRAMGB: 0,
+        swapUsedGB: 0,
+        swapTotalGB: 0,
+        pressure: .normal
+    )
+    @Published public var apps: [AppSnapshot] = []
+    @Published public var frozenRecords: [FrozenAppRecord] = []
+    @Published public var clamshellStatus: ClamshellStatus = ClamshellStatus(
+        active: false,
+        expiresAt: nil,
+        minBatteryPercent: 20,
+        requireACPower: false,
+        residualSleepDisabledDetected: false
+    )
+    @Published public var openLidKeepAwake: Bool = false
+    @Published public var config: MemNapConfig
+    @Published public var alerts: [SentinelAlert] = []
+    @Published public var lastStatusMessage: String?
+    @Published public var launchAtLogin: Bool = false
+    @Published public var clamshellBusy: Bool = false
+
+    private let store: ConfigStore
+    private let metrics = SystemMetricsCollector()
+    private let inspector = ProcessInspector()
+    private let policyEngine = PolicyEngine()
+    private let freezeController: FreezeController
+    private let clamshellController = ClamshellController()
+    private let samplerQueue = DispatchQueue(label: "dev.memnap.sampler", qos: .utility)
+
+    private var timer: Timer?
+    private var isSampling = false
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private let notificationsSupported: Bool
+
+    private init() {
+        let store = ConfigStore()
+        self.store = store
+        self.config = store.loadConfig()
+        self.freezeController = FreezeController(store: store)
+        self.notificationsSupported = Bundle.main.bundleURL.pathExtension == "app"
+            && Bundle.main.bundleIdentifier != nil
+
+        // Crash safety: thaw any orphaned frozen processes left by an unexpected crash or kill -9
+        let recovered = freezeController.recoverOrphanedFrozenFromDisk()
+        if recovered > 0 {
+            self.lastStatusMessage = "安全恢复：启动时已自动解冻 \(recovered) 个残留冻结进程"
+        }
+
+        if notificationsSupported {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            self.launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+
+        registerWorkspaceObservers()
+        startPolling()
+        pollNow()
+    }
+
+    public func cleanupBeforeExit() {
+        timer?.invalidate()
+        timer = nil
+        _ = freezeController.thawAll()
+        clamshellController.disableAll()
+    }
+
+    public func setTheme(_ theme: AppTheme) {
+        guard config.theme != theme else { return }
+        config.theme = theme
+        saveConfig()
+    }
+
+    public func openUserGuide() {
+        var candidates: [URL] = []
+        if let bundled = Bundle.main.url(forResource: "GUIDE", withExtension: "md") {
+            candidates.append(bundled)
+        }
+        let fm = FileManager.default
+        let bundleDir = Bundle.main.bundleURL.deletingLastPathComponent()
+        candidates.append(contentsOf: [
+            bundleDir.deletingLastPathComponent().appendingPathComponent("docs/GUIDE.md"),
+            bundleDir.appendingPathComponent("GUIDE.md"),
+            bundleDir.deletingLastPathComponent().appendingPathComponent("README.md"),
+            URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("docs/GUIDE.md"),
+        ])
+        for url in candidates where fm.fileExists(atPath: url.path) {
+            if NSWorkspace.shared.open(url) {
+                return
+            }
+            // Fallback for clean macOS installs with no default Markdown handler
+            let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+            if fm.fileExists(atPath: textEdit.path) {
+                NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+                return
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return
+        }
+        lastStatusMessage = "使用说明书位于项目目录的 docs/GUIDE.md 与 README.md"
+    }
+
+    public func setPolicy(_ tier: PolicyTier, for bundleId: String) {
+        config.setPolicy(tier, for: bundleId)
+        saveConfig()
+        if tier != .freeze && freezeController.isFrozen(bundleId: bundleId) {
+            _ = freezeController.thaw(bundleId: bundleId)
+            frozenRecords = freezeController.currentRecords()
+        }
+    }
+
+    public func applyAIPowerUserPreset() {
+        var added = 0
+        for (bundleId, tier) in MemNapConfig.aiPowerUserRecommendations {
+            if config.appPolicies[bundleId] == nil {
+                config.appPolicies[bundleId] = tier
+                added += 1
+            }
+        }
+        saveConfig()
+        lastStatusMessage = added > 0
+            ? "已套用 AI 重度用户预设（新增 \(added) 条规则，可随时在列表中微调）"
+            : "AI 预设规则已在当前配置中"
+    }
+
+    public func toggleEnabled() {
+        config.enabled.toggle()
+        saveConfig()
+        if !config.enabled {
+            let count = freezeController.thawAll()
+            frozenRecords = freezeController.currentRecords()
+            lastStatusMessage = count > 0 ? "已暂停自动管理，并唤醒 \(count) 个已冻结应用" : "已暂停自动管理"
+        } else {
+            policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
+            lastStatusMessage = "已恢复自动管理"
+        }
+    }
+
+    public func freezeNow(app: AppSnapshot) {
+        guard !app.isProtectedSystemApp, !app.isFrontmost else { return }
+        if freezeController.freeze(app: app) {
+            frozenRecords = freezeController.currentRecords()
+            lastStatusMessage = "已冻结 \(app.name)（切回窗口将自动瞬时唤醒）"
+            pollNow()
+        }
+    }
+
+    public func thawNow(bundleId: String) {
+        var thawed = freezeController.thaw(bundleId: bundleId)
+        if !thawed, let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }), app.isFrozen {
+            thawed = freezeController.thawStoppedMembers(of: app)
+        }
+        if thawed {
+            policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
+            frozenRecords = freezeController.currentRecords()
+            pollNow()
+        }
+    }
+
+    public func thawAll() {
+        let count = freezeController.thawAll()
+        policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
+        frozenRecords = freezeController.currentRecords()
+        lastStatusMessage = count > 0 ? "已一键唤醒全部 \(count) 个冻结应用" : "当前没有已冻结应用"
+        pollNow()
+    }
+
+    public func delayApp(bundleId: String, minutes: Int = 30) {
+        policyEngine.delayApp(bundleId: bundleId, by: Double(minutes * 60), now: Date().timeIntervalSince1970)
+        if freezeController.isFrozen(bundleId: bundleId) {
+            _ = freezeController.thaw(bundleId: bundleId)
+            frozenRecords = freezeController.currentRecords()
+        }
+        lastStatusMessage = "已推迟该应用 \(minutes) 分钟内不自动处理"
+    }
+
+    public func restartApp(bundleId: String) {
+        guard let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) else {
+            return
+        }
+        let url = app.bundlePath.isEmpty ? nil : URL(fileURLWithPath: app.bundlePath)
+        freezeController.restartApp(bundleId: app.bundleId, rootPid: app.rootPid, bundleURL: url)
+        alerts.removeAll { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }
+        lastStatusMessage = "正在温和重启 \(app.name)…"
+    }
+
+    public func dismissAlert(_ id: UUID) {
+        alerts.removeAll { $0.id == id }
+    }
+
+    public func setOpenLidKeepAwake(_ enabled: Bool) {
+        clamshellController.setOpenLidKeepAwake(enabled)
+        openLidKeepAwake = clamshellController.openLidKeepAwake
+    }
+
+    public func enableClosedLid(hours: Int) {
+        guard !clamshellBusy else { return }
+        clamshellBusy = true
+        let durationSeconds = max(0, hours * 3600)
+        let minBatt = config.clamshellMinBatteryPercent
+        let reqAC = config.clamshellRequireACPower
+        clamshellController.enableClosedLid(
+            durationSeconds: durationSeconds,
+            minBatteryPercent: minBatt,
+            requireACPower: reqAC
+        ) { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.clamshellBusy = false
+                switch result {
+                case .success:
+                    let label = hours > 0 ? "\(hours) 小时" : "手动关闭前"
+                    self.lastStatusMessage = "合盖运行已开启（\(label) · 低电 ≤\(minBatt)% 自动恢复休眠）"
+                    self.pollNow()
+                case .failure(let err):
+                    self.lastStatusMessage = "未能开启合盖运行：\(err.localizedDescription)"
+                    self.pollNow()
+                }
+            }
+        }
+    }
+
+    public func disableClosedLid() {
+        clamshellController.disableClosedLid()
+        lastStatusMessage = "已关闭合盖运行，系统正在免密恢复正常休眠…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.pollNow()
+        }
+    }
+
+    public func restoreResidualSleep() {
+        guard !clamshellBusy else { return }
+        clamshellBusy = true
+        clamshellController.restoreResidualSleep { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.clamshellBusy = false
+                switch result {
+                case .success:
+                    self.lastStatusMessage = "已恢复系统正常合盖休眠（SleepDisabled = 0）"
+                    self.pollNow()
+                case .failure(let err):
+                    self.lastStatusMessage = "恢复失败：\(err.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        guard notificationsSupported else {
+            lastStatusMessage = "开机自启仅在打包后的 MemNap.app 中生效"
+            return
+        }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        } catch {
+            lastStatusMessage = "设置开机自启失败：\(error.localizedDescription)"
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    public func saveConfig() {
+        do {
+            try store.saveConfig(config)
+        } catch {
+            lastStatusMessage = "保存配置失败：\(error.localizedDescription)"
+        }
+        restartPollingIfNeeded()
+    }
+
+    public func openConfigInFinder() {
+        if !FileManager.default.fileExists(atPath: store.configURL.path) {
+            try? store.saveConfig(config)
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([store.configURL])
+    }
+
+    public func pollNow() {
+        guard !isSampling else { return }
+        isSampling = true
+        let metricsRef = self.metrics
+        let inspectorRef = self.inspector
+        let clamshellRef = self.clamshellController
+        let freezeRef = self.freezeController
+
+        samplerQueue.async { [weak self] in
+            let now = Date().timeIntervalSince1970
+            freezeRef.loadRecordsFromDisk()
+            let sys = metricsRef.collect()
+            let apps = inspectorRef.inspectRunningApps(now: now)
+            let cs = clamshellRef.status(currentSleepDisabled: sys.sleepDisabled)
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSampling = false
+                self.applySample(system: sys, apps: apps, clamshell: cs, now: now)
+            }
+        }
+    }
+
+    // MARK: - Private
+
+    private func startPolling() {
+        timer?.invalidate()
+        let interval = max(2.0, config.pollIntervalSeconds)
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollNow()
+            }
+        }
+        if let timer {
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    private func restartPollingIfNeeded() {
+        startPolling()
+    }
+
+    private func applySample(system: SystemSnapshot, apps: [AppSnapshot], clamshell: ClamshellStatus, now: TimeInterval) {
+        self.system = system
+        self.apps = apps
+        self.clamshellStatus = clamshell
+        self.openLidKeepAwake = clamshellController.openLidKeepAwake
+        self.frozenRecords = freezeController.currentRecords()
+
+        let actions = policyEngine.evaluate(apps: apps, system: system, config: config, now: now)
+        for action in actions {
+            handlePolicyAction(action, apps: apps, now: now)
+        }
+        self.frozenRecords = freezeController.currentRecords()
+    }
+
+    private func handlePolicyAction(_ action: PolicyAction, apps: [AppSnapshot], now: TimeInterval) {
+        switch action {
+        case let .freeze(bundleId, _, _):
+            if let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) {
+                _ = freezeController.freeze(app: app, now: now)
+            }
+
+        case let .autoQuit(bundleId, name, _):
+            if let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) {
+                if freezeController.gracefulQuit(bundleId: app.bundleId, rootPid: app.rootPid) {
+                    lastStatusMessage = "已温和退出闲置应用：\(name)"
+                }
+            }
+
+        case let .alertRunawayCPU(bundleId, name, culpritPid, culpritName, cpuPercent):
+            let title = "\(name) 后台 CPU 持续飙高"
+            let detail = "子进程 \(culpritName) (PID \(culpritPid)) 已持续占用 \(Int(cpuPercent))% CPU"
+            pushAlert(SentinelAlert(
+                kind: .runawayCPU,
+                bundleId: bundleId,
+                appName: name,
+                title: title,
+                detail: detail,
+                suggestRestart: true
+            ))
+
+        case let .alertMemoryBloat(bundleId, name, footprintMB, suggestRestart):
+            let gb = String(format: "%.1f GB", footprintMB / 1024.0)
+            if config.allowOptionalAutoRestartOnBloat && config.policy(for: bundleId) == .freeze {
+                restartApp(bundleId: bundleId)
+                sendNotification(title: "MemNap 已自动重启膨胀应用", body: "\(name) 内存达 \(gb)，已按设置自动温和重启。")
+            } else {
+                let title = "\(name) 内存膨胀至 \(gb)"
+                let detail = "长时间运行导致常驻内存偏高，建议点此温和重启以释放内存与 Swap"
+                pushAlert(SentinelAlert(
+                    kind: .memoryBloat,
+                    bundleId: bundleId,
+                    appName: name,
+                    title: title,
+                    detail: detail,
+                    suggestRestart: suggestRestart
+                ))
+            }
+        }
+    }
+
+    private func pushAlert(_ alert: SentinelAlert) {
+        // Deduplicate by (kind, bundleId)
+        alerts.removeAll {
+            $0.kind == alert.kind && $0.bundleId.caseInsensitiveCompare(alert.bundleId) == .orderedSame
+        }
+        alerts.insert(alert, at: 0)
+        if alerts.count > 6 {
+            alerts = Array(alerts.prefix(6))
+        }
+        sendNotification(title: alert.title, body: alert.detail)
+    }
+
+    private func sendNotification(title: String, body: String) {
+        guard notificationsSupported else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
+    }
+
+    private func registerWorkspaceObservers() {
+        let ws = NSWorkspace.shared.notificationCenter
+
+        // Instant thaw (<2ms) the moment user switches back to any frozen app
+        let activateObs = ws.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            let bundleId = app.bundleIdentifier
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let thawed = self.freezeController.thaw(rootPid: pid)
+                if let bundleId {
+                    self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
+                }
+                if thawed {
+                    self.frozenRecords = self.freezeController.currentRecords()
+                }
+            }
+        }
+        workspaceObservers.append(activateObs)
+
+        // Thaw all before system sleep so macOS sleep/wake never hangs on stopped Mach tasks.
+        // Use cached clamshellStatus.active to avoid spawning `pmset` synchronously on main thread.
+        let willSleepObs = ws.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.clamshellStatus.active {
+                    _ = self.freezeController.thawAll()
+                    self.frozenRecords = self.freezeController.currentRecords()
+                }
+            }
+        }
+        workspaceObservers.append(willSleepObs)
+
+        // Thaw all before logout/shutdown so frozen apps can reply cleanly to loginwindow quit events
+        let willPowerOffObs = ws.addObserver(
+            forName: NSWorkspace.willPowerOffNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                _ = self.freezeController.thawAll()
+                self.clamshellController.disableAll()
+                self.frozenRecords = self.freezeController.currentRecords()
+            }
+        }
+        workspaceObservers.append(willPowerOffObs)
+
+        // Give apps a fresh grace window after wake so background apps don't get insta-frozen
+        let didWakeObs = ws.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
+                self?.pollNow()
+            }
+        }
+        workspaceObservers.append(didWakeObs)
+
+        // Drop stale frozen records when an app terminates
+        let didTerminateObs = ws.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let bundleId = app.bundleIdentifier else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.freezeController.thaw(bundleId: bundleId) {
+                    self.frozenRecords = self.freezeController.currentRecords()
+                }
+            }
+        }
+        workspaceObservers.append(didTerminateObs)
+    }
+}
