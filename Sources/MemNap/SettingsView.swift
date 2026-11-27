@@ -13,67 +13,75 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // 1) Visual Theme Picker
                     themeSection
-
-                    // 2) Adaptive Scaling Live Preview (All Mac Models)
                     adaptiveRatioSection
-
-                    // 3) Freeze & Auto-Quit Cadence
                     cadenceSection
-
-                    // 4) AI Busy Guard & Sentinel
                     guardSection
-
-                    // 5) Clamshell Safety Guard
                     if controller.system.battery.present || controller.clamshellStatus.active {
                         clamshellGuardSection
                     }
-
-                    // 6) General & Actions
                     generalSection
                 }
                 .padding(16)
             }
+
+            ThemeRippleOverlay(theme: controller.config.theme)
         }
-        .frame(width: 500, height: 610)
+        .frame(width: 500, height: 620)
         .preferredColorScheme(palette.colorScheme)
-        .animation(.easeInOut(duration: 0.22), value: controller.config.theme)
+        .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
     }
 
     private var themeSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            sectionTitle("界面风格", subtitle: "支持绚烂科技与淡雅宁静一键切换")
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("界面风格与桌面小宠物", subtitle: "支持绚烂科技与淡雅宁静一键切换，桌宠可随时开关")
 
             HStack(spacing: 10) {
                 themePreviewCard(
                     theme: .radiant,
                     title: "绚烂 · 极光科技",
-                    desc: "深邃暗夜玻璃 + 青紫极光流彩",
+                    desc: "深空暗夜玻璃 + 青紫霓虹点击粒子",
                     previewColors: [
-                        Color(red: 0.06, green: 0.08, blue: 0.16),
-                        Color(red: 0.15, green: 0.83, blue: 0.96),
-                        Color(red: 0.64, green: 0.36, blue: 0.99),
+                        Color(hex: 0x07080F),
+                        Color(hex: 0x22D3EE),
+                        Color(hex: 0xA78BFA),
                     ]
                 )
                 themePreviewCard(
                     theme: .serene,
                     title: "淡雅 · 宁静瓷韵",
-                    desc: "晨雾浅瓷质感 + 柔和青岚护眼",
+                    desc: "宣纸浅瓷质感 + 青岚水波涟漪",
                     previewColors: [
-                        Color(red: 0.95, green: 0.97, blue: 0.96),
-                        Color(red: 0.28, green: 0.56, blue: 0.54),
-                        Color(red: 0.44, green: 0.58, blue: 0.72),
+                        Color(hex: 0xF7F4EE),
+                        Color(hex: 0x6E8F7A),
+                        Color(hex: 0x7E97A8),
                     ]
                 )
             }
+
+            Divider().opacity(0.28)
+
+            Toggle(isOn: Binding(
+                get: { controller.config.showDesktopPet },
+                set: { controller.setShowDesktopPet($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("显示桌面小宠物（Nappy）")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("可自由拖动、点击弹跳出特效并显示实时内存气泡，右键可一键隐藏")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
+            .tint(palette.accentPrimary)
         }
         .glassCard(palette, cornerRadius: 14, padding: 12)
     }
 
     private func themePreviewCard(theme: AppTheme, title: String, desc: String, previewColors: [Color]) -> some View {
         let selected = controller.config.theme == theme
-        return Button {
+        return TactileFXButton(palette: palette) {
             controller.setTheme(theme)
         } label: {
             VStack(alignment: .leading, spacing: 7) {
@@ -111,7 +119,6 @@ struct SettingsView: View {
                     )
             )
         }
-        .buttonStyle(.plain)
     }
 
     private var adaptiveRatioSection: some View {
@@ -121,10 +128,9 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle(
                 "全型号 Mac 比例自适应",
-                subtitle: "按物理内存比例自动换算，8G / 16G / 32G / 64G Mac 通用"
+                subtitle: "按物理内存比例自动换算，8G / 16G / 32G / 64G / 128G Mac 通用"
             )
 
-            // Live machine banner
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("当前设备：\(Int(totalRAMGB.rounded())) GB 统一内存")
@@ -355,21 +361,30 @@ struct SettingsView: View {
             .tint(palette.accentPrimary)
 
             HStack(spacing: 8) {
-                Button("套用 AI 推荐预设") {
+                pillButton("套用 AI 推荐预设") {
                     controller.applyAIPowerUserPreset()
                 }
-                .controlSize(.small)
-                Button("打开使用说明书") {
+                pillButton("打开使用说明书") {
                     controller.openUserGuide()
                 }
-                .controlSize(.small)
-                Button("打开配置文件") {
+                pillButton("打开配置文件") {
                     controller.openConfigInFinder()
                 }
-                .controlSize(.small)
             }
         }
         .glassCard(palette, cornerRadius: 14, padding: 12)
+    }
+
+    private func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        TactileFXButton(palette: palette, action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .foregroundStyle(palette.textPrimary)
+                .background(palette.cardElevatedFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
+        }
     }
 
     private func sectionTitle(_ title: String, subtitle: String) -> some View {

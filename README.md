@@ -73,13 +73,19 @@
   - 手动点关闭、App 退出或意外崩溃时**免第二次密码**自动恢复
   - 启动自动巡检历史残留的 `SleepDisabled = 1`，发现即弹顶部红色横幅 **一键救命恢复**。
 
-### 5. 高级感双视觉主题 + 原生体验
-菜单栏右上角一键无重启切换并持久记忆：
-- **✦ 绚烂 · 极光科技（Radiant）**：深空暗夜毛玻璃、柔和青紫极光流彩、发光环形 RAM 仪表盘。
-- **◯ 宁静 · 淡雅瓷韵（Serene）**：晨雾浅瓷白与柔和青岚低饱和护眼配色，久看清爽零干扰。
+### 5. 高级感双主题点击动效 + 可爱桌面小宠物（Nappy，可一键开关）
+- **✦ 绚烂 · 极光科技（Radiant）**：深空暗夜毛玻璃、24 刻度彗星光点轨道仪表盘、微光点阵；**每次点击触发霓虹能量冲击波 + 星芒粒子迸发 + 弹簧按压**。
+- **◯ 宁静 · 宣纸浅瓷（Serene）**：温润宣纸米白与青岚矿石低饱和配色、细线表盘；**每次点击泛起双圈青岚水波涟漪 + 温润瓷面回弹**。
+- **可爱桌面小宠物（Nappy，支持随时开关）**：
+  - 随主题自动切换为 **发光晶灵团子**（Radiant）或 **嫩芽瓷白小云团**（Serene）。
+  - 自然眨眼、眼神跟随鼠标、可自由拖动并记住位置；后台有应用冻结时自动眯眼冒 `Zzz`，开启合盖护航时头顶亮起小月亮，内存吃紧时脸红冒汗跳一跳提醒；**点击小宠物触发弹跳特效并弹出快捷内存气泡（一键冻结后台 / 全部唤醒）**，右键或菜单栏顶部「桌宠」按钮随时开关。
 
 <p align="center">
-  <img src="docs/assets/preview-settings.png" alt="MemNap Settings — Dual Theme Picker & Adaptive Mac Ratio Sliders" width="520" />
+  <img src="docs/assets/preview-pet.png" alt="MemNap Desktop Pet Nappy — Radiant Crystal & Serene Mochi" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/preview-settings.png" alt="MemNap Settings — Dual Theme Picker, Desktop Pet Toggle & Adaptive Mac Ratio Sliders" width="520" />
 </p>
 
 ---
@@ -109,7 +115,16 @@
 
 ## 30 秒快速上手 / Quick Start
 
-系统要求：**macOS 14.0（Sonoma）及以上**，Apple Silicon（M1–M4）与 Intel 均支持；编译仅需系统自带 Command Line Tools（**无需安装完整 Xcode**）。
+系统要求：**macOS 14.0（Sonoma）及以上**，Apple Silicon（M1–M4）与 Intel 均支持。
+
+### 方式一：直接下载安装包（推荐，免编译）
+前往 [**Releases 页面**](https://github.com/violet4310/MemNap/releases/latest) 下载：
+- **`MemNap-v0.2.0-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
+- 或 **`MemNap-v0.2.0-macos-arm64.zip`**（解压即用）
+
+> **首次打开提示**：本项目为开源自签（Ad-hoc）应用，未购买 Apple 开发者公证；若 macOS 提示“无法验证开发者”，请在 `应用程序` 中右键 `MemNap.app` → 点击「打开」，或在终端执行一次 `xattr -cr /Applications/MemNap.app`。
+
+### 方式二：从源码编译（仅需 Command Line Tools，无需完整 Xcode）
 
 ```sh
 git clone https://github.com/violet4310/MemNap.git
@@ -118,10 +133,10 @@ cd MemNap
 # 1. 运行全部 12 项单元测试
 sh scripts/test.sh
 
-# 2. 编译并打包菜单栏应用 dist/MemNap.app 与命令行工具 dist/memnap
+# 2. 编译打包 MemNap.app、DMG 安装镜像、ZIP 与 CLI
 sh scripts/build-app.sh
 
-# 3. 启动 MemNap（也可直接将 dist/MemNap.app 拖进「应用程序」文件夹）
+# 3. 启动 MemNap
 open dist/MemNap.app
 ```
 

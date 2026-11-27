@@ -208,6 +208,9 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     public var allowOptionalAutoRestartOnBloat: Bool = false
     public var clamshellMinBatteryPercent: Int = 20
     public var clamshellRequireACPower: Bool = false
+    public var showDesktopPet: Bool = true
+    public var petPositionX: Double? = nil
+    public var petPositionY: Double? = nil
     /// Map of lowercased bundleId -> PolicyTier
     public var appPolicies: [String: PolicyTier] = [:]
 
@@ -216,7 +219,7 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         case busyCpuPercent, busyMemberCpuPercent, busyDiskIOBytesPerTick, quietSamplesRequired
         case pressureAccelerate, pressureSwapRatio, runawayCpuPercent, runawayCpuSeconds
         case memoryBloatRamRatio, bloatAlertCooldownSeconds, allowOptionalAutoRestartOnBloat
-        case clamshellMinBatteryPercent, clamshellRequireACPower, appPolicies
+        case clamshellMinBatteryPercent, clamshellRequireACPower, showDesktopPet, petPositionX, petPositionY, appPolicies
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -283,6 +286,9 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         self.allowOptionalAutoRestartOnBloat = try c.decodeIfPresent(Bool.self, forKey: .allowOptionalAutoRestartOnBloat) ?? d.allowOptionalAutoRestartOnBloat
         self.clamshellMinBatteryPercent = try c.decodeIfPresent(Int.self, forKey: .clamshellMinBatteryPercent) ?? d.clamshellMinBatteryPercent
         self.clamshellRequireACPower = try c.decodeIfPresent(Bool.self, forKey: .clamshellRequireACPower) ?? d.clamshellRequireACPower
+        self.showDesktopPet = try c.decodeIfPresent(Bool.self, forKey: .showDesktopPet) ?? d.showDesktopPet
+        self.petPositionX = try c.decodeIfPresent(Double.self, forKey: .petPositionX)
+        self.petPositionY = try c.decodeIfPresent(Double.self, forKey: .petPositionY)
 
         if let rawPolicies = try c.decodeIfPresent([String: String].self, forKey: .appPolicies) {
             var normalized: [String: PolicyTier] = [:]

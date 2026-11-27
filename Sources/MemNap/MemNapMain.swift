@@ -24,10 +24,14 @@ final class MemNapAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         installSignalHandlers()
+        MainActor.assumeIsolated {
+            PetWindowController.shared.syncVisibility(with: AppController.shared)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            PetWindowController.shared.hide()
             AppController.shared.cleanupBeforeExit()
         }
     }

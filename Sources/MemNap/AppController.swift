@@ -118,6 +118,38 @@ public final class AppController: ObservableObject {
         saveConfig()
     }
 
+    public func setShowDesktopPet(_ show: Bool) {
+        if config.showDesktopPet != show {
+            config.showDesktopPet = show
+            saveConfig()
+        }
+        PetWindowController.shared.syncVisibility(with: self)
+    }
+
+    public func savePetPosition(_ origin: CGPoint) {
+        config.petPositionX = Double(origin.x)
+        config.petPositionY = Double(origin.y)
+        saveConfig()
+    }
+
+    /// Freezes all currently quiet, non-frontmost apps configured in `.freeze` tier (useful for one-click pet action).
+    @discardableResult
+    public func freezeEligibleNow() -> Int {
+        var count = 0
+        for app in apps {
+            guard !app.isProtectedSystemApp, !app.isFrontmost, !app.isFrozen, !app.isPlayingAudio else { continue }
+            guard config.policy(for: app.bundleId) == .freeze else { continue }
+            guard app.totalCpuPercent < config.busyCpuPercent && app.maxMemberCpuPercent < config.busyMemberCpuPercent else { continue }
+            if freezeController.freeze(app: app) {
+                count += 1
+            }
+        }
+        frozenRecords = freezeController.currentRecords()
+        lastStatusMessage = count > 0 ? "已立即冻结 \(count) 个闲置应用" : "暂无可立即冻结的安静后台应用"
+        if count > 0 { pollNow() }
+        return count
+    }
+
     public func openUserGuide() {
         var candidates: [URL] = []
         if let bundled = Bundle.main.url(forResource: "GUIDE", withExtension: "md") {

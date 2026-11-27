@@ -102,27 +102,29 @@ struct MenuBarView: View {
                 footerBar
             }
             .padding(13)
+
+            ThemeRippleOverlay(theme: controller.config.theme)
         }
-        .frame(width: 410)
+        .frame(width: 416)
         .preferredColorScheme(palette.colorScheme)
-        .animation(.easeInOut(duration: 0.22), value: controller.config.theme)
+        .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
     }
 
-    // MARK: - Top Brand & Theme Switcher Bar
+    // MARK: - Top Brand, Pet Toggle & Theme Switcher Bar
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             HStack(spacing: 7) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(palette.accentGradient)
-                        .frame(width: 24, height: 24)
-                        .shadow(color: palette.accentGlow, radius: palette.theme == .radiant ? 6 : 2)
+                        .frame(width: 26, height: 26)
+                        .shadow(color: palette.accentGlow, radius: palette.theme == .radiant ? 7 : 2)
                     Image(systemName: "waveform.path.ecg")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(.white)
                 }
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0.5) {
                     Text("MemNap")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(palette.textPrimary)
@@ -132,13 +134,39 @@ struct MenuBarView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            // One-click Dual-Theme Switcher (Radiant Tech vs Serene Zen)
+            // Cute one-click Desktop Pet ON/OFF pill
+            TactileFXButton(palette: palette) {
+                controller.setShowDesktopPet(!controller.config.showDesktopPet)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: controller.config.showDesktopPet ? "face.smiling.inverse" : "face.smiling")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("桌宠")
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .foregroundStyle(controller.config.showDesktopPet ? .white : palette.textSecondary)
+                .background(
+                    Group {
+                        if controller.config.showDesktopPet {
+                            Capsule().fill(palette.accentGradient)
+                        } else {
+                            Capsule().fill(palette.cardFill)
+                        }
+                    }
+                )
+                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
+            }
+            .help(controller.config.showDesktopPet ? "点击隐藏桌面小宠物" : "点击召唤桌面小宠物")
+
+            // Dual-Theme Switcher (Radiant Tech vs Serene Zen)
             themeSwitcher
 
             // Pause / Resume pill
-            Button {
+            TactileFXButton(palette: palette) {
                 controller.toggleEnabled()
             } label: {
                 Image(systemName: controller.config.enabled ? "pause.fill" : "play.fill")
@@ -151,11 +179,10 @@ struct MenuBarView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(palette.cardBorderGradient, lineWidth: 0.8)
+                            .strokeBorder(palette.cardBorderGradient, lineWidth: 0.75)
                     )
             }
-            .buttonStyle(.plain)
-            .help(controller.config.enabled ? "暂停自动管理（将自动唤醒冻结应用）" : "恢复自动管理")
+            .help(controller.config.enabled ? "暂停自动管理（自动唤醒冻结应用）" : "恢复自动管理")
         }
     }
 
@@ -168,22 +195,22 @@ struct MenuBarView: View {
         .background(
             Capsule()
                 .fill(palette.cardFill)
-                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.8))
+                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
         )
     }
 
     private func themeButton(_ target: AppTheme, icon: String) -> some View {
         let selected = controller.config.theme == target
-        return Button {
+        return TactileFXButton(palette: palette) {
             controller.setTheme(target)
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: icon)
                     .font(.system(size: 9.5, weight: .semibold))
                 Text(target.displayName)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 6.5)
             .padding(.vertical, 3.5)
             .foregroundStyle(selected ? .white : palette.textSecondary)
             .background(
@@ -198,7 +225,6 @@ struct MenuBarView: View {
                 }
             )
         }
-        .buttonStyle(.plain)
         .help(target.subtitle)
     }
 
@@ -217,69 +243,49 @@ struct MenuBarView: View {
                 Text("合盖放包可能持续发热耗电，建议立即恢复正常休眠。")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.92))
-                Button("一键恢复正常休眠") {
+                TactileFXButton(palette: palette, disabled: controller.clamshellBusy) {
                     controller.restoreResidualSleep()
+                } label: {
+                    Text("一键恢复正常休眠")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.white, in: Capsule())
+                        .foregroundStyle(Color(hex: 0xBE1E36))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .foregroundStyle(Color(red: 0.78, green: 0.16, blue: 0.22))
-                .controlSize(.small)
-                .disabled(controller.clamshellBusy)
             }
             Spacer(minLength: 0)
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(
-                    colors: [Color(red: 0.88, green: 0.22, blue: 0.30), Color(red: 0.74, green: 0.14, blue: 0.24)],
+                    colors: [Color(hex: 0xE12D48), Color(hex: 0xB81834)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ))
         )
     }
 
-    // MARK: - Telemetry Hero Card (Ring Gauge + Adaptive Swap Bar)
+    // MARK: - Telemetry Hero Card (Orbital Ring + Adaptive Swap Bar)
 
     private var telemetryHeroCard: some View {
         let pColor = palette.pressureColor(controller.system.pressure)
-        let ramPct = Int((ramUsedFraction * 100.0).rounded())
         let swapPctOfRam = controller.system.totalRAMGB > 0
             ? Int((controller.system.swapUsedGB / controller.system.totalRAMGB * 100.0).rounded())
             : 0
 
         return HStack(spacing: 13) {
-            // Circular RAM Arc Ring
-            ZStack {
-                Circle()
-                    .stroke(palette.ringTrack, lineWidth: 7)
-                Circle()
-                    .trim(from: 0, to: ramUsedFraction)
-                    .stroke(
-                        palette.ringGradient(for: controller.system.pressure),
-                        style: StrokeStyle(lineWidth: 7, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .shadow(
-                        color: palette.theme == .radiant ? pColor.opacity(0.45) : .clear,
-                        radius: 5
-                    )
-                VStack(spacing: 0) {
-                    Text("\(ramPct)%")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.textPrimary)
-                    Text("RAM")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(palette.textTertiary)
-                }
-            }
-            .frame(width: 64, height: 64)
+            OrbitalTelemetryRing(
+                fraction: ramUsedFraction,
+                pressure: controller.system.pressure,
+                palette: palette,
+                size: 68
+            )
 
-            // Right Metrics Stack
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 4.5) {
                         Circle()
                             .fill(pColor)
                             .frame(width: 6, height: 6)
@@ -288,9 +294,9 @@ struct MenuBarView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(pColor)
                     }
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 7.5)
                     .padding(.vertical, 2.5)
-                    .background(pColor.opacity(palette.theme == .radiant ? 0.16 : 0.12), in: Capsule())
+                    .background(pColor.opacity(palette.theme == .radiant ? 0.16 : 0.13), in: Capsule())
 
                     Spacer()
 
@@ -298,6 +304,7 @@ struct MenuBarView: View {
                         HStack(spacing: 3) {
                             Image(systemName: controller.system.battery.onACPower ? "bolt.fill" : "battery.75percent")
                                 .font(.system(size: 9.5))
+                                .foregroundStyle(controller.system.battery.onACPower ? palette.accentPrimary : palette.textSecondary)
                             Text("\(controller.system.battery.percent)%")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                                 .monospacedDigit()
@@ -326,7 +333,6 @@ struct MenuBarView: View {
                     )
                 }
 
-                // Adaptive Swap Progress Bar vs Ratio Threshold
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text("Swap 加速线 (\(Int((controller.config.pressureSwapRatio * 100).rounded()))% RAM)")
@@ -345,6 +351,7 @@ struct MenuBarView: View {
                                       ? LinearGradient(colors: [pColor, pColor.opacity(0.75)], startPoint: .leading, endPoint: .trailing)
                                       : palette.accentGradient)
                                 .frame(width: max(4, geo.size.width * swapProgressFraction))
+                                .shadow(color: palette.theme == .radiant ? palette.accentGlow.opacity(0.55) : .clear, radius: 4)
                         }
                     }
                     .frame(height: 4.5)
@@ -362,7 +369,8 @@ struct MenuBarView: View {
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(highlight ? palette.pressureColor(.warning) : palette.textPrimary)
+                .contentTransition(.numericText())
+                .foregroundStyle(highlight ? palette.caution : palette.textPrimary)
         }
     }
 
@@ -378,14 +386,14 @@ struct MenuBarView: View {
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(2)
             Spacer(minLength: 4)
-            Button {
+            TactileFXButton(palette: palette) {
                 controller.lastStatusMessage = nil
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(palette.textTertiary)
+                    .padding(3)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -428,17 +436,27 @@ struct MenuBarView: View {
                             .foregroundStyle(palette.textSecondary)
                         HStack(spacing: 6) {
                             if alert.suggestRestart {
-                                Button("温和重启") {
+                                TactileFXButton(palette: palette) {
                                     controller.restartApp(bundleId: alert.bundleId)
+                                } label: {
+                                    Text("温和重启")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 3)
+                                        .foregroundStyle(.white)
+                                        .background(palette.accentGradient, in: Capsule())
                                 }
-                                .controlSize(.mini)
-                                .buttonStyle(.borderedProminent)
-                                .tint(palette.accentPrimary)
                             }
-                            Button("忽略") {
+                            TactileFXButton(palette: palette) {
                                 controller.dismissAlert(alert.id)
+                            } label: {
+                                Text("忽略")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .foregroundStyle(palette.textSecondary)
+                                    .background(palette.cardFill, in: Capsule())
                             }
-                            .controlSize(.mini)
                         }
                         .padding(.top, 2)
                     }
@@ -454,7 +472,7 @@ struct MenuBarView: View {
         }
     }
 
-    // MARK: - Clamshell & Keep-Awake Card (Laptop + Desktop Adaptive)
+    // MARK: - Clamshell & Keep-Awake Card
 
     private var clamshellCard: some View {
         let showClosedLid = controller.system.battery.present || controller.clamshellStatus.active
@@ -483,11 +501,11 @@ struct MenuBarView: View {
             }
 
             if showClosedLid {
-                Divider().opacity(0.35)
+                Divider().opacity(0.32)
 
                 HStack(spacing: 8) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(controller.clamshellStatus.active ? palette.clamshellBg : palette.barTrack)
                             .frame(width: 26, height: 26)
                         Image(systemName: controller.clamshellStatus.active ? "moon.zzz.fill" : "laptopcomputer")
@@ -506,29 +524,30 @@ struct MenuBarView: View {
                     }
                     Spacer(minLength: 4)
                     if controller.clamshellStatus.active {
-                        Button("关闭") {
+                        TactileFXButton(palette: palette) {
                             controller.disableClosedLid()
+                        } label: {
+                            Text("关闭")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 4.5)
+                                .foregroundStyle(.white)
+                                .background(palette.accentGradient, in: Capsule())
                         }
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(.white)
-                        .background(palette.accentGradient, in: Capsule())
-                        .buttonStyle(.plain)
                     } else {
                         HStack(spacing: 4) {
                             ForEach([1, 2, 4], id: \.self) { h in
-                                Button("\(h)h") {
+                                TactileFXButton(palette: palette, disabled: controller.clamshellBusy) {
                                     controller.enableClosedLid(hours: h)
+                                } label: {
+                                    Text("\(h)h")
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .padding(.horizontal, 7.5)
+                                        .padding(.vertical, 4)
+                                        .foregroundStyle(palette.textPrimary)
+                                        .background(palette.cardElevatedFill, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
                                 }
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3.5)
-                                .foregroundStyle(palette.textPrimary)
-                                .background(palette.cardElevatedFill, in: Capsule())
-                                .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.7))
-                                .buttonStyle(.plain)
-                                .disabled(controller.clamshellBusy)
                             }
                         }
                     }
@@ -563,12 +582,15 @@ struct MenuBarView: View {
                         .foregroundStyle(palette.frozenFg)
                 }
                 Spacer()
-                Button("全部唤醒") {
+                TactileFXButton(palette: palette) {
                     controller.thawAll()
+                } label: {
+                    Text("全部唤醒")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.frozenFg)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
                 }
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(palette.frozenFg)
-                .buttonStyle(.plain)
             }
 
             if controller.frozenRecords.count > 3 {
@@ -603,17 +625,18 @@ struct MenuBarView: View {
                     Text(formatMB(rec.footprintMB))
                         .font(.system(size: 10, design: .rounded).monospacedDigit())
                         .foregroundStyle(palette.textSecondary)
-                    Button("唤醒") {
+                    TactileFXButton(palette: palette) {
                         controller.thawNow(bundleId: rec.bundleId)
+                    } label: {
+                        Text("唤醒")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .foregroundStyle(palette.frozenFg)
+                            .background(palette.cardElevatedFill.opacity(0.7), in: Capsule())
+                            .overlay(Capsule().strokeBorder(palette.frozenBorder, lineWidth: 0.8))
+                            .fixedSize()
                     }
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(palette.frozenFg)
-                    .background(palette.cardElevatedFill.opacity(0.65), in: Capsule())
-                    .overlay(Capsule().strokeBorder(palette.frozenBorder, lineWidth: 0.8))
-                    .fixedSize()
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -629,7 +652,7 @@ struct MenuBarView: View {
                     .foregroundStyle(palette.textPrimary)
                 Spacer()
                 if controller.config.appPolicies.isEmpty {
-                    Button {
+                    TactileFXButton(palette: palette) {
                         controller.applyAIPowerUserPreset()
                     } label: {
                         HStack(spacing: 3) {
@@ -638,31 +661,32 @@ struct MenuBarView: View {
                             Text("套用 AI 推荐配置")
                                 .font(.system(size: 10, weight: .semibold))
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 8.5)
                         .padding(.vertical, 3.5)
                         .foregroundStyle(.white)
                         .background(palette.accentGradient, in: Capsule())
                     }
-                    .buttonStyle(.plain)
                 }
                 if controller.apps.count > 9 {
-                    Button(showAllApps ? "收起" : "展开全部") {
+                    TactileFXButton(palette: palette) {
                         showAllApps.toggle()
+                    } label: {
+                        Text(showAllApps ? "收起" : "展开全部")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(palette.accentPrimary)
+                            .padding(.horizontal, 4)
                     }
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(palette.accentPrimary)
-                    .buttonStyle(.plain)
                 }
             }
 
             ScrollView {
-                LazyVStack(spacing: 5) {
+                LazyVStack(spacing: 4) {
                     ForEach(visibleApps, id: \.rootPid) { app in
                         appRow(app)
                     }
                 }
             }
-            .frame(maxHeight: 238)
+            .frame(maxHeight: 236)
         }
         .glassCard(palette, cornerRadius: 12, padding: 10)
     }
@@ -692,28 +716,25 @@ struct MenuBarView: View {
                     if app.isFrozen {
                         pillTag("已冻", color: palette.frozenFg)
                     } else if app.isFrontmost {
-                        pillTag("前台", color: palette.pressureColor(.normal))
+                        pillTag("前台", color: palette.accentPrimary)
                     } else if app.isPlayingAudio {
                         pillTag("音频", color: palette.accentSecondary)
                     } else if app.isProtectedSystemApp {
                         pillTag("系统", color: palette.textTertiary)
                     } else if app.totalCpuPercent >= controller.config.busyCpuPercent {
-                        pillTag("活跃", color: palette.pressureColor(.warning))
+                        pillTag("活跃", color: palette.caution)
                     }
                 }
 
-                HStack(spacing: 6) {
-                    Text("\(formatMB(app.totalFootprintMB)) (\(ramPct)%) · \(Int(app.totalCpuPercent.rounded()))% CPU")
-                        .font(.system(size: 9.5, design: .rounded).monospacedDigit())
-                        .foregroundStyle(palette.textSecondary)
-                }
+                Text("\(formatMB(app.totalFootprintMB)) (\(ramPct)%) · \(Int(app.totalCpuPercent.rounded()))% CPU")
+                    .font(.system(size: 9.5, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.textSecondary)
 
-                // Subtle proportional RAM share micro-bar
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(palette.barTrack)
                         Capsule()
-                            .fill(app.isFrozen ? palette.frozenFg.opacity(0.6) : palette.tierColor(tier).opacity(0.85))
+                            .fill(app.isFrozen ? palette.frozenFg.opacity(0.65) : palette.tierColor(tier).opacity(0.85))
                             .frame(width: max(2, geo.size.width * ramRatio))
                     }
                 }
@@ -742,7 +763,7 @@ struct MenuBarView: View {
                 .frame(width: 68)
 
                 if app.isFrozen {
-                    Button {
+                    TactileFXButton(palette: palette) {
                         controller.thawNow(bundleId: app.bundleId)
                     } label: {
                         Image(systemName: "play.fill")
@@ -751,10 +772,9 @@ struct MenuBarView: View {
                             .frame(width: 22, height: 20)
                             .background(palette.frozenBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
-                    .buttonStyle(.plain)
                     .help("立即唤醒")
                 } else if !app.isFrontmost {
-                    Button {
+                    TactileFXButton(palette: palette) {
                         controller.freezeNow(app: app)
                     } label: {
                         Image(systemName: "snowflake")
@@ -763,19 +783,13 @@ struct MenuBarView: View {
                             .frame(width: 22, height: 20)
                             .background(palette.barTrack, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
-                    .buttonStyle(.plain)
                     .help("立即冻结（不关应用）")
                 } else {
                     Color.clear.frame(width: 22, height: 20)
                 }
             }
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(app.isFrozen ? palette.frozenBg.opacity(0.65) : Color.clear)
-        )
+        .hoverGlowRow(palette, isHighlighted: app.isFrozen)
     }
 
     private func pillTag(_ text: String, color: Color) -> some View {
@@ -790,7 +804,7 @@ struct MenuBarView: View {
     // MARK: - Footer Bar
 
     private var footerBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             footerAction("设置", icon: "slider.horizontal.3") {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "settings")
@@ -811,20 +825,19 @@ struct MenuBarView: View {
     }
 
     private func footerAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        TactileFXButton(palette: palette, action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.system(size: 10))
                 Text(title)
                     .font(.system(size: 10.5, weight: .medium))
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 8.5)
             .padding(.vertical, 4.5)
             .foregroundStyle(palette.textSecondary)
             .background(palette.cardFill, in: Capsule())
-            .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.7))
+            .overlay(Capsule().strokeBorder(palette.cardBorderGradient, lineWidth: 0.75))
         }
-        .buttonStyle(.plain)
     }
 
     private func formatMB(_ mb: Double) -> String {

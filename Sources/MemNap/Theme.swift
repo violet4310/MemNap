@@ -2,262 +2,240 @@ import AppKit
 import MemNapCore
 import SwiftUI
 
-/// Dual visual theme palette:
-/// - `.radiant`: High-tech obsidian aurora with luminous cyan/violet gradients & frosted glass
-/// - `.serene`: Calm porcelain & morning-mist editorial palette with soft sage/mineral accents
-struct ThemePalette {
+// MARK: - Palette
+
+struct ThemePalette: Sendable {
     let theme: AppTheme
     let colorScheme: ColorScheme
-    let canvasTop: Color
-    let canvasBottom: Color
-    let auraPrimary: Color
-    let auraSecondary: Color
-    let auraTertiary: Color
-
-    let cardFill: Color
-    let cardElevatedFill: Color
-    let cardBorderTop: Color
-    let cardBorderBottom: Color
+    let canvasTop, canvasBottom: Color
+    let auraPrimary, auraSecondary, auraTertiary: Color
+    let cardFill, cardElevatedFill, cardHoverFill: Color
+    let cardBorderTop, cardBorderBottom: Color
     let cardShadow: Color
-
-    let textPrimary: Color
-    let textSecondary: Color
-    let textTertiary: Color
-
-    let accentPrimary: Color
-    let accentSecondary: Color
-    let accentGlow: Color
-
-    let ringTrack: Color
-    let barTrack: Color
-
-    let frozenBg: Color
-    let frozenBorder: Color
-    let frozenFg: Color
-
-    let clamshellBg: Color
-    let clamshellBorder: Color
-    let clamshellFg: Color
-
-    let alertBg: Color
-    let alertBorder: Color
-    let alertFg: Color
+    let textPrimary, textSecondary, textTertiary: Color
+    let accentPrimary, accentSecondary, accentGlow: Color
+    let caution: Color
+    let ringTrack, barTrack: Color
+    let frozenBg, frozenBorder, frozenFg: Color
+    let clamshellBg, clamshellBorder, clamshellFg: Color
+    let alertBg, alertBorder, alertFg: Color
 
     var accentGradient: LinearGradient {
-        LinearGradient(
-            colors: [accentPrimary, accentSecondary],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        LinearGradient(colors: [accentPrimary, accentSecondary], startPoint: .leading, endPoint: .trailing)
     }
 
     var cardBorderGradient: LinearGradient {
-        LinearGradient(
-            colors: [cardBorderTop, cardBorderBottom],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        LinearGradient(colors: [cardBorderTop, cardBorderBottom], startPoint: .top, endPoint: .bottom)
     }
 
     func pressureColor(_ level: MemoryPressureLevel) -> Color {
-        switch (theme, level) {
-        case (.radiant, .normal): return Color(red: 0.16, green: 0.90, blue: 0.72)
-        case (.radiant, .warning): return Color(red: 1.00, green: 0.72, blue: 0.24)
-        case (.radiant, .critical): return Color(red: 1.00, green: 0.34, blue: 0.46)
-        case (.serene, .normal): return Color(red: 0.28, green: 0.56, blue: 0.52)
-        case (.serene, .warning): return Color(red: 0.78, green: 0.56, blue: 0.26)
-        case (.serene, .critical): return Color(red: 0.77, green: 0.33, blue: 0.31)
+        switch level {
+        case .normal: accentPrimary
+        case .warning: caution
+        case .critical: alertFg
         }
     }
 
     func ringGradient(for level: MemoryPressureLevel) -> AngularGradient {
-        let colors: [Color]
-        switch (theme, level) {
-        case (.radiant, .normal):
-            colors = [
-                Color(red: 0.13, green: 0.84, blue: 0.94),
-                Color(red: 0.55, green: 0.42, blue: 0.98),
-                Color(red: 0.92, green: 0.32, blue: 0.72),
-                Color(red: 0.13, green: 0.84, blue: 0.94),
-            ]
-        case (.radiant, .warning):
-            colors = [
-                Color(red: 1.00, green: 0.76, blue: 0.22),
-                Color(red: 0.98, green: 0.44, blue: 0.34),
-                Color(red: 1.00, green: 0.76, blue: 0.22),
-            ]
-        case (.radiant, .critical):
-            colors = [
-                Color(red: 1.00, green: 0.30, blue: 0.48),
-                Color(red: 0.98, green: 0.48, blue: 0.22),
-                Color(red: 1.00, green: 0.30, blue: 0.48),
-            ]
-        case (.serene, .normal):
-            colors = [
-                Color(red: 0.32, green: 0.59, blue: 0.58),
-                Color(red: 0.44, green: 0.58, blue: 0.72),
-                Color(red: 0.32, green: 0.59, blue: 0.58),
-            ]
-        case (.serene, .warning):
-            colors = [
-                Color(red: 0.80, green: 0.60, blue: 0.32),
-                Color(red: 0.76, green: 0.48, blue: 0.30),
-                Color(red: 0.80, green: 0.60, blue: 0.32),
-            ]
-        case (.serene, .critical):
-            colors = [
-                Color(red: 0.78, green: 0.35, blue: 0.33),
-                Color(red: 0.74, green: 0.45, blue: 0.36),
-                Color(red: 0.78, green: 0.35, blue: 0.33),
-            ]
+        let tip = pressureColor(level)
+        if theme == .radiant && level == .normal {
+            return AngularGradient(
+                colors: [auraPrimary, auraSecondary, auraTertiary, auraPrimary],
+                center: .center,
+                startAngle: .degrees(0),
+                endAngle: .degrees(360)
+            )
         }
-        return AngularGradient(gradient: Gradient(colors: colors), center: .center)
+        let tail = level == .normal ? accentSecondary : tip.opacity(0.55)
+        return AngularGradient(colors: [tail, tip], center: .center, startAngle: .degrees(0), endAngle: .degrees(360))
     }
 
     func tierColor(_ tier: PolicyTier) -> Color {
         switch (theme, tier) {
-        case (.radiant, .keepAlive): return Color(red: 0.22, green: 0.88, blue: 0.66)
-        case (.radiant, .freeze): return Color(red: 0.22, green: 0.82, blue: 0.98)
-        case (.radiant, .autoQuit): return Color(red: 0.98, green: 0.58, blue: 0.30)
-        case (.radiant, .observe): return Color.white.opacity(0.55)
-        case (.serene, .keepAlive): return Color(red: 0.26, green: 0.55, blue: 0.48)
-        case (.serene, .freeze): return Color(red: 0.27, green: 0.49, blue: 0.65)
-        case (.serene, .autoQuit): return Color(red: 0.74, green: 0.49, blue: 0.27)
-        case (.serene, .observe): return Color(red: 0.46, green: 0.51, blue: 0.55)
+        case (.radiant, .keepAlive): return Color(hex: 0x34D399)
+        case (.radiant, .freeze): return accentPrimary
+        case (.radiant, .autoQuit): return caution
+        case (.radiant, .observe): return textTertiary
+        case (.serene, .keepAlive): return accentPrimary
+        case (.serene, .freeze): return accentSecondary
+        case (.serene, .autoQuit): return caution
+        case (.serene, .observe): return textTertiary
+        }
+    }
+
+    func tierColor(_ fraction: Double) -> Color {
+        switch fraction {
+        case ..<0.6: accentPrimary
+        case ..<0.85: caution
+        default: alertFg
         }
     }
 
     static let radiant = ThemePalette(
-        theme: .radiant,
-        colorScheme: .dark,
-        canvasTop: Color(red: 0.055, green: 0.068, blue: 0.135),
-        canvasBottom: Color(red: 0.085, green: 0.095, blue: 0.180),
-        auraPrimary: Color(red: 0.13, green: 0.82, blue: 0.96).opacity(0.22),
-        auraSecondary: Color(red: 0.62, green: 0.30, blue: 0.98).opacity(0.24),
-        auraTertiary: Color(red: 0.95, green: 0.28, blue: 0.62).opacity(0.14),
-        cardFill: Color.white.opacity(0.065),
-        cardElevatedFill: Color.white.opacity(0.095),
-        cardBorderTop: Color(red: 0.35, green: 0.85, blue: 1.00).opacity(0.28),
-        cardBorderBottom: Color(red: 0.68, green: 0.40, blue: 1.00).opacity(0.16),
-        cardShadow: Color.black.opacity(0.35),
-        textPrimary: Color.white.opacity(0.95),
-        textSecondary: Color(red: 0.72, green: 0.78, blue: 0.88),
-        textTertiary: Color(red: 0.52, green: 0.58, blue: 0.70),
-        accentPrimary: Color(red: 0.15, green: 0.83, blue: 0.96),
-        accentSecondary: Color(red: 0.64, green: 0.36, blue: 0.99),
-        accentGlow: Color(red: 0.22, green: 0.80, blue: 1.00).opacity(0.42),
-        ringTrack: Color.white.opacity(0.10),
-        barTrack: Color.white.opacity(0.10),
-        frozenBg: Color(red: 0.12, green: 0.58, blue: 0.86).opacity(0.18),
-        frozenBorder: Color(red: 0.25, green: 0.82, blue: 1.00).opacity(0.32),
-        frozenFg: Color(red: 0.45, green: 0.89, blue: 1.00),
-        clamshellBg: Color(red: 0.45, green: 0.32, blue: 0.96).opacity(0.22),
-        clamshellBorder: Color(red: 0.64, green: 0.48, blue: 1.00).opacity(0.45),
-        clamshellFg: Color(red: 0.78, green: 0.68, blue: 1.00),
-        alertBg: Color(red: 1.00, green: 0.56, blue: 0.22).opacity(0.16),
-        alertBorder: Color(red: 1.00, green: 0.64, blue: 0.28).opacity(0.42),
-        alertFg: Color(red: 1.00, green: 0.78, blue: 0.44)
+        theme: .radiant, colorScheme: .dark,
+        canvasTop: Color(hex: 0x07080F), canvasBottom: Color(hex: 0x0B0E1A),
+        auraPrimary: Color(hex: 0x22D3EE), auraSecondary: Color(hex: 0x8B5CF6), auraTertiary: Color(hex: 0xE040FB),
+        cardFill: .white.opacity(0.05), cardElevatedFill: .white.opacity(0.085), cardHoverFill: .white.opacity(0.105),
+        cardBorderTop: Color(hex: 0x67E8F9, opacity: 0.28), cardBorderBottom: Color(hex: 0xA78BFA, opacity: 0.12),
+        cardShadow: .black.opacity(0.5),
+        textPrimary: .white.opacity(0.95), textSecondary: .white.opacity(0.68), textTertiary: .white.opacity(0.45),
+        accentPrimary: Color(hex: 0x38E1FF), accentSecondary: Color(hex: 0xA78BFA), accentGlow: Color(hex: 0x38E1FF, opacity: 0.55),
+        caution: Color(hex: 0xFFB547),
+        ringTrack: .white.opacity(0.09), barTrack: .white.opacity(0.08),
+        frozenBg: Color(hex: 0x38E1FF, opacity: 0.12), frozenBorder: Color(hex: 0x38E1FF, opacity: 0.36), frozenFg: Color(hex: 0x7DE8FF),
+        clamshellBg: Color(hex: 0xA78BFA, opacity: 0.15), clamshellBorder: Color(hex: 0xA78BFA, opacity: 0.42), clamshellFg: Color(hex: 0xC4B5FD),
+        alertBg: Color(hex: 0xFF4D8D, opacity: 0.14), alertBorder: Color(hex: 0xFF4D8D, opacity: 0.40), alertFg: Color(hex: 0xFF6FA3)
     )
 
     static let serene = ThemePalette(
-        theme: .serene,
-        colorScheme: .light,
-        canvasTop: Color(red: 0.965, green: 0.973, blue: 0.970),
-        canvasBottom: Color(red: 0.928, green: 0.946, blue: 0.944),
-        auraPrimary: Color(red: 0.68, green: 0.84, blue: 0.82).opacity(0.28),
-        auraSecondary: Color(red: 0.76, green: 0.82, blue: 0.90).opacity(0.24),
-        auraTertiary: Color(red: 0.92, green: 0.87, blue: 0.81).opacity(0.22),
-        cardFill: Color.white.opacity(0.84),
-        cardElevatedFill: Color.white.opacity(0.95),
-        cardBorderTop: Color(red: 0.76, green: 0.82, blue: 0.81).opacity(0.65),
-        cardBorderBottom: Color(red: 0.84, green: 0.88, blue: 0.88).opacity(0.50),
-        cardShadow: Color(red: 0.16, green: 0.24, blue: 0.26).opacity(0.06),
-        textPrimary: Color(red: 0.12, green: 0.16, blue: 0.18),
-        textSecondary: Color(red: 0.36, green: 0.43, blue: 0.46),
-        textTertiary: Color(red: 0.52, green: 0.58, blue: 0.61),
-        accentPrimary: Color(red: 0.24, green: 0.52, blue: 0.53),
-        accentSecondary: Color(red: 0.37, green: 0.51, blue: 0.65),
-        accentGlow: Color(red: 0.28, green: 0.54, blue: 0.56).opacity(0.14),
-        ringTrack: Color(red: 0.18, green: 0.26, blue: 0.28).opacity(0.08),
-        barTrack: Color(red: 0.18, green: 0.26, blue: 0.28).opacity(0.08),
-        frozenBg: Color(red: 0.89, green: 0.94, blue: 0.97),
-        frozenBorder: Color(red: 0.68, green: 0.80, blue: 0.88),
-        frozenFg: Color(red: 0.20, green: 0.43, blue: 0.58),
-        clamshellBg: Color(red: 0.90, green: 0.92, blue: 0.96),
-        clamshellBorder: Color(red: 0.67, green: 0.73, blue: 0.85),
-        clamshellFg: Color(red: 0.26, green: 0.36, blue: 0.54),
-        alertBg: Color(red: 0.98, green: 0.94, blue: 0.88),
-        alertBorder: Color(red: 0.87, green: 0.72, blue: 0.52),
-        alertFg: Color(red: 0.66, green: 0.42, blue: 0.16)
+        theme: .serene, colorScheme: .light,
+        canvasTop: Color(hex: 0xF7F4EE), canvasBottom: Color(hex: 0xEEEAE1),
+        auraPrimary: Color(hex: 0xA8BFA3), auraSecondary: Color(hex: 0xA9BCCB), auraTertiary: Color(hex: 0xF3E9D2),
+        cardFill: .white.opacity(0.68), cardElevatedFill: .white.opacity(0.84), cardHoverFill: .white.opacity(0.92),
+        cardBorderTop: .white.opacity(0.95), cardBorderBottom: Color(hex: 0x6E685C, opacity: 0.14),
+        cardShadow: Color(hex: 0x5A5040, opacity: 0.10),
+        textPrimary: Color(hex: 0x2B2A26), textSecondary: Color(hex: 0x5E5B53), textTertiary: Color(hex: 0x8E8A80),
+        accentPrimary: Color(hex: 0x5A8068), accentSecondary: Color(hex: 0x6B889B), accentGlow: Color(hex: 0x6E8F7A, opacity: 0.35),
+        caution: Color(hex: 0xB88A3E),
+        ringTrack: .black.opacity(0.065), barTrack: .black.opacity(0.06),
+        frozenBg: Color(hex: 0x7E97A8, opacity: 0.14), frozenBorder: Color(hex: 0x7E97A8, opacity: 0.36), frozenFg: Color(hex: 0x4A6678),
+        clamshellBg: Color(hex: 0xC29A55, opacity: 0.14), clamshellBorder: Color(hex: 0xC29A55, opacity: 0.36), clamshellFg: Color(hex: 0x83622D),
+        alertBg: Color(hex: 0xB5654F, opacity: 0.11), alertBorder: Color(hex: 0xB5654F, opacity: 0.34), alertFg: Color(hex: 0xA2523D)
     )
 }
 
 extension AppTheme {
     var palette: ThemePalette {
         switch self {
-        case .radiant: return .radiant
-        case .serene: return .serene
+        case .radiant: .radiant
+        case .serene: .serene
         }
     }
 }
 
-/// Ambient multi-layer backdrop shared by MenuBarView and SettingsView.
-/// Uses smooth RadialGradients (instead of `.blur`) for silky aurora washes and zero hard edges.
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: opacity
+        )
+    }
+}
+
+// MARK: - Canvas Background
+
 struct ThemedCanvasBackground: View {
     let palette: ThemePalette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [palette.canvasTop, palette.canvasBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [palette.auraPrimary, palette.auraPrimary.opacity(0.0)],
-                center: UnitPoint(x: 0.14, y: 0.12),
-                startRadius: 8,
-                endRadius: 210
-            )
-
-            RadialGradient(
-                colors: [palette.auraSecondary, palette.auraSecondary.opacity(0.0)],
-                center: UnitPoint(x: 0.88, y: 0.34),
-                startRadius: 10,
-                endRadius: 230
-            )
-
-            RadialGradient(
-                colors: [palette.auraTertiary, palette.auraTertiary.opacity(0.0)],
-                center: UnitPoint(x: 0.72, y: 0.86),
-                startRadius: 8,
-                endRadius: 200
-            )
+            LinearGradient(colors: [palette.canvasTop, palette.canvasBottom], startPoint: .top, endPoint: .bottom)
+            if reduceMotion {
+                aura(t: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                    aura(t: context.date.timeIntervalSinceReferenceDate)
+                }
+            }
+            if palette.theme == .radiant { MicroDotGrid() } else { SilkSheen() }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func aura(t: Double) -> some View {
+        let radiant = palette.theme == .radiant
+        let s = radiant ? 0.22 : 0.12
+        let base: (Double, Double, Double) = radiant ? (0.30, 0.24, 0.15) : (0.45, 0.38, 0.65)
+        let breath = 0.85 + 0.15 * sin(t * s * 1.6)
+        return GeometryReader { geo in
+            let r = max(geo.size.width, geo.size.height)
+            ZStack {
+                wash(palette.auraPrimary, x: 0.18 + 0.08 * sin(t * s), y: 0.12 + 0.06 * cos(t * s * 0.8),
+                     radius: r * 0.78, opacity: base.0 * breath)
+                wash(palette.auraSecondary, x: 0.86 + 0.07 * cos(t * s * 0.9), y: 0.38 + 0.08 * sin(t * s * 0.7),
+                     radius: r * 0.72, opacity: base.1 * (1.7 - breath))
+                wash(palette.auraTertiary, x: 0.45 + 0.1 * sin(t * s * 0.6), y: 0.95 + 0.05 * cos(t * s),
+                     radius: r * 0.68, opacity: base.2 * breath)
+            }
+        }
+    }
+
+    private func wash(_ color: Color, x: Double, y: Double, radius: CGFloat, opacity: Double) -> some View {
+        RadialGradient(
+            colors: [color.opacity(opacity), color.opacity(opacity * 0.35), .clear],
+            center: UnitPoint(x: x, y: y), startRadius: 0, endRadius: radius
+        )
     }
 }
 
-/// Frosted glass card container tailored to the active theme.
+private struct MicroDotGrid: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let step: CGFloat = 14
+            var dots = Path()
+            var y = step / 2
+            while y < size.height {
+                var x = step / 2
+                while x < size.width {
+                    dots.addEllipse(in: CGRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
+                    x += step
+                }
+                y += step
+            }
+            ctx.fill(dots, with: .color(.white.opacity(0.04)))
+        }
+    }
+}
+
+private struct SilkSheen: View {
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(0.30), location: 0),
+                .init(color: .clear, location: 0.38),
+                .init(color: .white.opacity(0.14), location: 0.62),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+        .blendMode(.softLight)
+    }
+}
+
+// MARK: - Glass Card
+
 struct GlassCardModifier: ViewModifier {
     let palette: ThemePalette
-    var cornerRadius: CGFloat = 12
-    var padding: CGFloat = 10
+    let cornerRadius: CGFloat
+    let padding: CGFloat
+
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(palette.cardFill)
-                    .shadow(color: palette.cardShadow, radius: palette.theme == .radiant ? 8 : 6, x: 0, y: 3)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(palette.cardBorderGradient, lineWidth: 0.9)
-            )
+            .background {
+                shape.fill(hovering ? palette.cardHoverFill : palette.cardFill)
+                    .overlay {
+                        shape.fill(LinearGradient(colors: [.white.opacity(palette.theme == .radiant ? 0.05 : 0.25), .clear],
+                                                  startPoint: .top, endPoint: .center))
+                    }
+            }
+            .overlay { shape.strokeBorder(palette.cardBorderGradient, lineWidth: 0.75) }
+            .shadow(color: palette.cardShadow.opacity(hovering ? 1 : 0.65), radius: hovering ? 12 : 6, y: hovering ? 5 : 2)
+            .offset(y: hovering && !reduceMotion ? -1 : 0)
+            .onHover { inside in
+                withAnimation(.easeOut(duration: 0.2)) { hovering = inside }
+            }
     }
 }
 
@@ -267,29 +245,34 @@ extension View {
     }
 }
 
-/// Lightweight MainActor cache for native macOS application icons.
+// MARK: - App Icon Cache
+
 @MainActor
 final class AppIconCache {
     static let shared = AppIconCache()
-    private var cache: [String: NSImage] = [:]
+
+    private let cache = NSCache<NSString, NSImage>()
+    private lazy var fallback: NSImage =
+        NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage(size: NSSize(width: 32, height: 32))
+
+    private init() { cache.countLimit = 256 }
 
     func icon(for app: AppSnapshot) -> NSImage {
-        let trimmed = app.bundleId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let key = trimmed.isEmpty ? "pid:\(app.rootPid)" : trimmed
-        if !trimmed.isEmpty, let existing = cache[key] {
-            return existing
+        let id = app.bundleId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !id.isEmpty, let hit = cache.object(forKey: id as NSString) { return hit }
+
+        let resolved: NSImage? =
+            NSRunningApplication(processIdentifier: app.rootPid)?.icon
+            ?? (id.isEmpty ? nil : NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.icon)
+            ?? (!app.bundlePath.isEmpty && FileManager.default.fileExists(atPath: app.bundlePath)
+                ? NSWorkspace.shared.icon(forFile: app.bundlePath)
+                : nil)
+            ?? (id.isEmpty ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) })
+
+        guard let image = resolved else { return fallback }
+        if !id.isEmpty {
+            cache.setObject(image, forKey: id as NSString)
         }
-        let img: NSImage
-        if let running = NSRunningApplication(processIdentifier: app.rootPid), let icon = running.icon {
-            img = icon
-        } else if !app.bundlePath.isEmpty {
-            img = NSWorkspace.shared.icon(forFile: app.bundlePath)
-        } else {
-            img = NSImage(systemSymbolName: "app.fill", accessibilityDescription: nil) ?? NSImage()
-        }
-        if !trimmed.isEmpty {
-            cache[key] = img
-        }
-        return img
+        return image
     }
 }
