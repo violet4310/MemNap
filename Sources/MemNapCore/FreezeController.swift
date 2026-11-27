@@ -17,6 +17,12 @@ public final class FreezeController: @unchecked Sendable {
         return recordsByBundle.values.sorted { $0.footprintMB > $1.footprintMB }
     }
 
+    public func hasFrozenRecords() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !recordsByBundle.isEmpty
+    }
+
     public func isFrozen(bundleId: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -105,14 +111,17 @@ public final class FreezeController: @unchecked Sendable {
         return true
     }
 
-    /// Thaw by root PID (used directly from NSWorkspace activation callback for <2ms latency).
+    /// Thaw by ANY PID belonging to a frozen app (root PID or any child/helper window owner PID).
+    /// Returns the thawed record so caller can immediately activate the app & reset idle timers.
     @discardableResult
-    public func thaw(rootPid: Int32, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+    public func thaw(anyPid: Int32, now: TimeInterval = Date().timeIntervalSince1970) -> FrozenAppRecord? {
         mergeExternalDiskRecordsLocked()
         lock.lock()
-        guard let found = recordsByBundle.first(where: { $0.value.rootPid == rootPid }) else {
+        guard let found = recordsByBundle.first(where: {
+            $0.value.rootPid == anyPid || $0.value.members.contains(where: { $0.pid == anyPid })
+        }) else {
             lock.unlock()
-            return false
+            return nil
         }
         let record = found.value
         recordsByBundle.removeValue(forKey: found.key)
@@ -121,7 +130,41 @@ public final class FreezeController: @unchecked Sendable {
 
         thawRecord(record)
         store.saveFrozenState(snapshot, now: now)
-        return true
+        return record
+    }
+
+    /// Thaw by Dock item title or `.app` bundle URL path (used when clicking a frozen app's Dock icon).
+    @discardableResult
+    public func thaw(matchingTitle title: String?, appURL: URL?, now: TimeInterval = Date().timeIntervalSince1970) -> FrozenAppRecord? {
+        mergeExternalDiskRecordsLocked()
+        let urlBundleId = appURL.flatMap { Bundle(url: $0)?.bundleIdentifier?.lowercased() }
+        let urlName = appURL?.deletingPathExtension().lastPathComponent.lowercased()
+        let normTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        lock.lock()
+        guard let found = recordsByBundle.first(where: { key, rec in
+            if let bid = urlBundleId, key == bid { return true }
+            if let t = normTitle, !t.isEmpty, rec.name.lowercased() == t { return true }
+            if let un = urlName, !un.isEmpty, rec.name.lowercased() == un { return true }
+            return false
+        }) else {
+            lock.unlock()
+            return nil
+        }
+        let record = found.value
+        recordsByBundle.removeValue(forKey: found.key)
+        let snapshot = Array(recordsByBundle.values)
+        lock.unlock()
+
+        thawRecord(record)
+        store.saveFrozenState(snapshot, now: now)
+        return record
+    }
+
+    /// Thaw by root PID (used directly from NSWorkspace activation callback for <2ms latency).
+    @discardableResult
+    public func thaw(rootPid: Int32, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+        thaw(anyPid: rootPid, now: now) != nil
     }
 
     /// Fallback thaw directly from a live AppSnapshot (handles externally SIGSTOP'd apps without an in-memory record).

@@ -110,11 +110,13 @@ public final class AppController: ObservableObject {
     private let policyEngine = PolicyEngine()
     private let freezeController: FreezeController
     private let clamshellController = ClamshellController()
+    private let clickToThawMonitor = ClickToThawMonitor()
     private let samplerQueue = DispatchQueue(label: "dev.memnap.sampler", qos: .utility)
 
     private var timer: Timer?
     private var isSampling = false
     private var workspaceObservers: [NSObjectProtocol] = []
+    private var frontmostObservation: NSKeyValueObservation?
     private let notificationsSupported: Bool
 
     private init() {
@@ -137,6 +139,7 @@ public final class AppController: ObservableObject {
         }
 
         registerWorkspaceObservers()
+        clickToThawMonitor.start(controller: self)
         startPolling()
         pollNow()
     }
@@ -144,6 +147,9 @@ public final class AppController: ObservableObject {
     public func cleanupBeforeExit() {
         timer?.invalidate()
         timer = nil
+        clickToThawMonitor.stop()
+        frontmostObservation?.invalidate()
+        frontmostObservation = nil
         _ = freezeController.thawAll()
         clamshellController.disableAll()
     }
@@ -308,6 +314,39 @@ public final class AppController: ObservableObject {
         frozenRecords = freezeController.currentRecords()
         lastStatusMessage = count > 0 ? "已一键唤醒全部 \(count) 个冻结应用" : "当前没有已冻结应用"
         pollNow()
+    }
+
+    /// Instant thaw + front activation when user clicks directly on a frozen app's visible window.
+    @discardableResult
+    public func thawAndActivateIfFrozen(anyPid: Int32) -> Bool {
+        guard let rec = freezeController.thaw(anyPid: anyPid) else { return false }
+        policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
+        frozenRecords = freezeController.currentRecords()
+        if let app = NSRunningApplication(processIdentifier: rec.rootPid) {
+            app.activate()
+        }
+        return true
+    }
+
+    /// Instant thaw + front activation when user clicks a frozen app's Dock icon (matched via Accessibility).
+    @discardableResult
+    public func thawAndActivateIfFrozen(matchingTitle title: String?, appURL: URL?) -> Bool {
+        guard let rec = freezeController.thaw(matchingTitle: title, appURL: appURL) else { return false }
+        policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
+        frozenRecords = freezeController.currentRecords()
+        if let app = NSRunningApplication(processIdentifier: rec.rootPid) {
+            app.unhide()
+            app.activate()
+        }
+        return true
+    }
+
+    /// Zero-permission fallback when a Dock click stalls because the target app is SIGSTOP'd.
+    public func thawAllForPendingDockActivation() {
+        guard freezeController.hasFrozenRecords() else { return }
+        _ = freezeController.thawAll()
+        policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
+        frozenRecords = freezeController.currentRecords()
     }
 
     public func delayApp(bundleId: String, minutes: Int = 30) {
@@ -585,7 +624,7 @@ public final class AppController: ObservableObject {
     private func registerWorkspaceObservers() {
         let ws = NSWorkspace.shared.notificationCenter
 
-        // Instant thaw (<2ms) the moment user switches back to any frozen app
+        // Instant thaw (<2ms) the moment user switches back to any frozen app (Cmd+Tab / Spotlight / Dock)
         let activateObs = ws.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -606,6 +645,43 @@ public final class AppController: ObservableObject {
             }
         }
         workspaceObservers.append(activateObs)
+
+        // Also thaw when a minimized/hidden frozen app is unhidden
+        let unhideObs = ws.addObserver(
+            forName: NSWorkspace.didUnhideApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            let bundleId = app.bundleIdentifier
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.freezeController.thaw(rootPid: pid) {
+                    if let bundleId {
+                        self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
+                    }
+                    self.frozenRecords = self.freezeController.currentRecords()
+                }
+            }
+        }
+        workspaceObservers.append(unhideObs)
+
+        // KVO fallback on frontmostApplication for rapid App Switcher / Space switches
+        frontmostObservation = NSWorkspace.shared.observe(\.frontmostApplication, options: [.new]) { [weak self] _, change in
+            guard let app = change.newValue ?? nil else { return }
+            let pid = app.processIdentifier
+            let bundleId = app.bundleIdentifier
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.freezeController.thaw(rootPid: pid) {
+                    if let bundleId {
+                        self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
+                    }
+                    self.frozenRecords = self.freezeController.currentRecords()
+                }
+            }
+        }
 
         // Thaw all before system sleep so macOS sleep/wake never hangs on stopped Mach tasks.
         // Use cached clamshellStatus.active to avoid spawning `pmset` synchronously on main thread.
