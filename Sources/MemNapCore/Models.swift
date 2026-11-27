@@ -215,7 +215,7 @@ public struct SystemSnapshot: Codable, Sendable, Equatable {
 }
 
 public struct MemNapConfig: Codable, Sendable, Equatable {
-    public var version: Int = 2
+    public var version: Int = 3
     public var theme: AppTheme = .radiant
     public var enabled: Bool = true
     public var pollIntervalSeconds: Double = 5.0
@@ -223,7 +223,8 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     public var autoQuitAfterSeconds: Double = 1800.0
     public var busyCpuPercent: Double = 4.0
     public var busyMemberCpuPercent: Double = 2.5
-    public var busyDiskIOBytesPerTick: UInt64 = 262_144 // 256 KB
+    /// Write-only disk I/O threshold per poll tick (64 KB). Excludes Swap page-in reads (`bytesread`).
+    public var busyDiskIOBytesPerTick: UInt64 = 65_536 // 64 KB
     public var quietSamplesRequired: Int = 2
     public var pressureAccelerate: Bool = true
     /// Adaptive Swap threshold as a ratio of total physical RAM (default 0.75: 8G->6G, 16G->12G, 24G->18G, 32G->24G, clamped [2G, 32G]).
@@ -267,7 +268,7 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         let d = MemNapConfig()
         let hostRAMGB = max(4.0, Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0)
 
-        let decodedVersion = try c.decodeIfPresent(Int.self, forKey: .version) ?? d.version
+        let decodedVersion = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         self.version = max(decodedVersion, d.version)
         if let rawTheme = try c.decodeIfPresent(String.self, forKey: .theme),
            let parsedTheme = AppTheme(rawValue: rawTheme.lowercased()) {
@@ -281,7 +282,12 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         self.autoQuitAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .autoQuitAfterSeconds) ?? d.autoQuitAfterSeconds
         self.busyCpuPercent = try c.decodeIfPresent(Double.self, forKey: .busyCpuPercent) ?? d.busyCpuPercent
         self.busyMemberCpuPercent = try c.decodeIfPresent(Double.self, forKey: .busyMemberCpuPercent) ?? d.busyMemberCpuPercent
-        self.busyDiskIOBytesPerTick = try c.decodeIfPresent(UInt64.self, forKey: .busyDiskIOBytesPerTick) ?? d.busyDiskIOBytesPerTick
+        if let decodedDisk = try c.decodeIfPresent(UInt64.self, forKey: .busyDiskIOBytesPerTick) {
+            // Migrate untouched legacy v1/v2 256 KB read+write default cleanly to 64 KB write-only default (never overrides v3+)
+            self.busyDiskIOBytesPerTick = (decodedVersion < 3 && decodedDisk == 262_144) ? d.busyDiskIOBytesPerTick : decodedDisk
+        } else {
+            self.busyDiskIOBytesPerTick = d.busyDiskIOBytesPerTick
+        }
         self.quietSamplesRequired = try c.decodeIfPresent(Int.self, forKey: .quietSamplesRequired) ?? d.quietSamplesRequired
         self.pressureAccelerate = try c.decodeIfPresent(Bool.self, forKey: .pressureAccelerate) ?? d.pressureAccelerate
 

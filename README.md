@@ -45,9 +45,9 @@
 ### 2. 懂 AI 干活，绝不误冻（AI Busy Guard）
 普通冻结工具切走窗口就一刀切冻死，很容易把正在流式写代码或跑 MCP 的 AI 冻卡住。MemNap 同时检测四重活跃信号：
 - 当前前台窗口
-- **正在播放音频**（通过 macOS CoreAudio 只读 API，零权限——听歌、开会、播客、语音朗读绝不误冻）
-- **整棵进程树 CPU + 任意单个子进程 CPU**（哪怕主界面空闲，子进程在跑工具/编译也放行）
-- **磁盘 I/O 读写增量**（后台下载、索引、写文件时绝不打断）
+- **正在播放音频或占用麦克风**（通过 macOS CoreAudio 只读 API，零权限——听歌、开会、播客、语音通话绝不误冻）
+- **整棵进程树 CPU + 任意单个子进程 CPU**（3 点滑动中位数平滑偶发 Electron 心跳毛刺，同时 2.5 倍突发峰值立刻拦截；且真实工作会刷新活跃时间，后台多轮 Agent 在等待 LLM 思考的间隙绝不会被误冻）
+- **真实磁盘写入增量**（仅统计 `byteswritten`，严格剔除 Swap 换入读盘噪音，下载、编译、写文件绝不打断，也不再因 Swap 抖动误判闲置大软件为“在干活”）
 
 同时内置 **异常哨兵**：后台子进程 CPU 长期满载或常驻应用内存异常膨胀时，默认**弹窗提醒 + 一键温和重启**，绝不擅自重启你的核心应用。
 
@@ -124,8 +124,8 @@
 
 ### 方式一：直接下载安装包（推荐，免编译）
 前往 [**Releases 页面**](https://github.com/violet4310/MemNap/releases/latest) 下载：
-- **`MemNap-v0.2.3-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
-- 或 **`MemNap-v0.2.3-macos-arm64.zip`**（解压即用）
+- **`MemNap-v0.2.4-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
+- 或 **`MemNap-v0.2.4-macos-arm64.zip`**（解压即用）
 
 > **首次打开提示**：本项目为开源自签（Ad-hoc）应用，未购买 Apple 开发者公证；若 macOS 提示“无法验证开发者”，请在 `应用程序` 中右键 `MemNap.app` → 点击「打开」，或在终端执行一次 `xattr -cr /Applications/MemNap.app`。
 
@@ -135,7 +135,7 @@
 git clone https://github.com/violet4310/MemNap.git
 cd MemNap
 
-# 1. 运行全部 16 项单元测试
+# 1. 运行全部 18 项单元测试
 sh scripts/test.sh
 
 # 2. 编译打包 MemNap.app、DMG 安装镜像、ZIP 与 CLI

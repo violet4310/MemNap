@@ -93,6 +93,8 @@ struct MemNapTestRunner {
             ("SystemMetricsCollector reads SleepDisabled via public IOKit without fork/exec", testIOKitSleepDisabledRead),
             ("ClickGeometry prevents Antigravity bottom input and right-click Dock false wakeups", testClickGeometryPrecision),
             ("FreezeController lock & tombstone prevents stale disk load from resurrecting thawed app", testFreezeControllerDiskRaceProtection),
+            ("3-sample median CPU ignores isolated Electron heartbeat so idle Feishu freezes cleanly", testHeartbeatSmoothingAllowsIdleFeishuFreeze),
+            ("active background Agent is protected across 90s LLM thinking pauses via lastBusyAt", testBackgroundAgentProtectedDuringLLMPause),
         ]
 
         var passed = 0
@@ -342,7 +344,7 @@ struct MemNapTestRunner {
         """
         try Data(partialJSON.utf8).write(to: store.configURL)
         let loaded = store.loadConfig()
-        try expect(loaded.version == 2, "migrated v1 config should bump version to 2")
+        try expect(loaded.version == 3, "migrated v1 config should bump version to 3")
         try expect(loaded.theme == .serene, "theme should decode cleanly")
         try expect(loaded.petPersona == .neko, "missing petPersona should default cleanly to .neko")
         try expect(abs(loaded.pressureSwapRatio - 0.75) < 0.001, "untouched v1 6.0 GB should adopt 0.75 default ratio")
@@ -574,5 +576,87 @@ struct MemNapTestRunner {
         store.saveFrozenState(staleSaved.records, now: now)
         guiController.loadRecordsFromDisk(now: now + 0.25)
         try expect(guiController.currentRecords().isEmpty, "recentlyThawed tombstone + live SSTOP check must prevent resurrecting thawed apps")
+    }
+
+    static func testHeartbeatSmoothingAllowsIdleFeishuFreeze() throws {
+        let engine = PolicyEngine()
+        var cfg = MemNapConfig()
+        cfg.freezeAfterSeconds = 300
+        cfg.quietSamplesRequired = 2
+        cfg.setPolicy(.freeze, for: "com.bytedance.macos.feishu")
+        let sys = makeSystem()
+
+        // Exact measured Feishu idle sequence: 3.4% -> 3.1% -> 6.4% (isolated heartbeat) -> 2.6%, write = 0 KB
+        _ = engine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "飞书", cpu: 3.4, memberCpu: 1.8, diskIO: 0)], system: sys, config: cfg, now: 1000)
+        try expect(engine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "飞书", cpu: 3.1, memberCpu: 1.6, diskIO: 0)], system: sys, config: cfg, now: 1295).isEmpty,
+                   "must not freeze before 300s")
+        // On the 6.4% heartbeat tick itself, defer 1 poll to confirm it's a blip (without resetting quietStreak or lastBusyAt!)
+        try expect(engine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "飞书", cpu: 6.4, memberCpu: 3.2, diskIO: 0)], system: sys, config: cfg, now: 1305).isEmpty,
+                   "must wait 1 confirmation tick on elevated 6.4% sample in case real work just started")
+        // Next tick drops back to 2.6% -> median [3.1, 6.4, 2.6] = 3.1% < 4% and current tick quiet -> freezes immediately!
+        let actions = engine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "飞书", cpu: 2.6, memberCpu: 1.5, diskIO: 0)], system: sys, config: cfg, now: 1310)
+        try expect(actions.count == 1, "isolated 6.4% Electron heartbeat followed by 2.6% must allow idle Feishu to freeze cleanly")
+
+        // Contrast: genuine sustained work starting at 6.0% -> 6.5% MUST be protected and NEVER frozen on the 6.0% tick!
+        let workEngine = PolicyEngine()
+        _ = workEngine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "WorkApp", cpu: 0.5, memberCpu: 0.3)], system: sys, config: cfg, now: 1000)
+        _ = workEngine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "WorkApp", cpu: 0.5, memberCpu: 0.3)], system: sys, config: cfg, now: 1295)
+        try expect(workEngine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "WorkApp", cpu: 6.0, memberCpu: 3.0)], system: sys, config: cfg, now: 1305).isEmpty,
+                   "first tick of sustained 6% work must NOT freeze")
+        try expect(workEngine.evaluate(apps: [makeApp(bundleId: "com.bytedance.macos.feishu", name: "WorkApp", cpu: 6.5, memberCpu: 3.2)], system: sys, config: cfg, now: 1310).isEmpty,
+                   "second sustained 6.5% tick must trigger busy guard and block freeze")
+        try expect(workEngine.activityStatus(for: "com.bytedance.macos.feishu", now: 1310) == .working, "sustained 6.5% work should report .working")
+
+        // Per-PID write delta: exiting helper with 1 MB lifetime writes must NOT erase 128 KB written by surviving root PID!
+        let helperExitEngine = PolicyEngine()
+        let root1 = ProcessMember(pid: 8000, ppid: 1, startTimeSec: 1_700_000_000, name: "App", footprintMB: 100, cpuPercent: 0.5, diskIOBytes: 10_000)
+        let exitingHelper = ProcessMember(pid: 8001, ppid: 8000, startTimeSec: 1_700_000_001, name: "Helper", footprintMB: 50, cpuPercent: 0.1, diskIOBytes: 1_000_000)
+        let snapBefore = AppSnapshot(bundleId: "com.bytedance.macos.feishu", name: "Writer", rootPid: 8000, rootStartTimeSec: 1_700_000_000, members: [root1, exitingHelper])
+        _ = helperExitEngine.evaluate(apps: [snapBefore], system: sys, config: cfg, now: 1000)
+        let root2 = ProcessMember(pid: 8000, ppid: 1, startTimeSec: 1_700_000_000, name: "App", footprintMB: 100, cpuPercent: 0.5, diskIOBytes: 10_000 + 131_072)
+        let snapAfter = AppSnapshot(bundleId: "com.bytedance.macos.feishu", name: "Writer", rootPid: 8000, rootStartTimeSec: 1_700_000_000, members: [root2])
+        try expect(helperExitEngine.evaluate(apps: [snapAfter], system: sys, config: cfg, now: 1310).isEmpty,
+                   "exiting helper dropping total sum must NOT hide 128 KB write by surviving PID")
+        try expect(helperExitEngine.activityStatus(for: "com.bytedance.macos.feishu", now: 1310) == .writing, "surviving PID write should report .writing")
+    }
+
+    static func testBackgroundAgentProtectedDuringLLMPause() throws {
+        let engine = PolicyEngine()
+        var cfg = MemNapConfig()
+        cfg.freezeAfterSeconds = 300
+        cfg.quietSamplesRequired = 2
+        cfg.setPolicy(.freeze, for: "com.google.antigravity")
+        let sys = makeSystem()
+
+        // 1) User leaves Antigravity at t=1000; Agent works actively in background for 10 minutes (t=1000..1600)
+        _ = engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 22.0, memberCpu: 13.0, diskIO: 10_000)], system: sys, config: cfg, now: 1000)
+        try expect(engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 24.0, memberCpu: 14.0, diskIO: 100_000)], system: sys, config: cfg, now: 1600).isEmpty,
+                   "actively working Agent must never freeze")
+        try expect(engine.activityStatus(for: "com.google.antigravity") == .writing, "active write delta should report .writing status")
+
+        // 2) Agent pauses for 90s waiting on an LLM API response (t=1605..1690, 0.5% CPU, 0 writes) — MUST NOT freeze!
+        for t in stride(from: 1605.0, through: 1690.0, by: 5.0) {
+            let acts = engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 0.5, memberCpu: 0.3, diskIO: 100_000)], system: sys, config: cfg, now: t)
+            try expect(acts.isEmpty, "Agent waiting \(Int(t - 1600))s on LLM reply between turns MUST NOT freeze!")
+        }
+
+        // 3) Sudden tool execution resumes at t=1700 (spike 14% CPU on a single tick) -> refreshes lastBusyAt immediately!
+        try expect(engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 14.0, memberCpu: 8.0, diskIO: 100_000)], system: sys, config: cfg, now: 1700).isEmpty,
+                   "sudden 14% CPU tool resume must immediately block freeze and refresh lastBusyAt")
+        try expect(engine.activityStatus(for: "com.google.antigravity") == .working, "sudden CPU spike should report .working status")
+
+        // 4) After Agent truly finishes at t=1700 and sits quiet for full 300s (t=2005), it safely freezes
+        try expect(engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 0.4, memberCpu: 0.2, diskIO: 100_000)], system: sys, config: cfg, now: 1995).isEmpty,
+                   "still within 300s post-work grace period")
+        let finalActs = engine.evaluate(apps: [makeApp(bundleId: "com.google.antigravity", name: "Antigravity", cpu: 0.4, memberCpu: 0.2, diskIO: 100_000)], system: sys, config: cfg, now: 2005)
+        try expect(finalActs.count == 1, "Agent should safely freeze only after full 300s quiet period following its last work burst")
+
+        // 5) Verify legacy v2 256 KB read+write threshold auto-migrates to 64 KB write-only, while v3 explicit 256 KB round-trips!
+        let legacyJSON = #"{"version": 2, "busyDiskIOBytesPerTick": 262144}"#
+        let decodedLegacy = try JSONDecoder().decode(MemNapConfig.self, from: Data(legacyJSON.utf8))
+        try expect(decodedLegacy.busyDiskIOBytesPerTick == 65_536, "untouched legacy v2 256 KB threshold should migrate to 64 KB write-only default")
+        let explicitV3JSON = #"{"version": 3, "busyDiskIOBytesPerTick": 262144}"#
+        let decodedV3 = try JSONDecoder().decode(MemNapConfig.self, from: Data(explicitV3JSON.utf8))
+        try expect(decodedV3.busyDiskIOBytesPerTick == 262_144, "explicit v3 256 KB setting must round-trip faithfully")
     }
 }

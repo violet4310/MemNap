@@ -773,13 +773,14 @@ struct MenuBarView: View {
 
     private func appRow(_ app: AppSnapshot) -> some View {
         let tier = controller.config.policy(for: app.bundleId)
+        let activity = controller.activityStatus(for: app.bundleId)
         let ramRatio = controller.system.totalRAMGB > 0
             ? min(1.0, app.totalFootprintMB / (controller.system.totalRAMGB * 1024.0))
             : 0
         let ramPct = Int((ramRatio * 100.0).rounded())
         let icon = AppIconCache.shared.icon(for: app)
 
-        return HStack(spacing: 8) {
+        return HStack(spacing: 7) {
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high)
@@ -797,12 +798,23 @@ struct MenuBarView: View {
                         pillTag("已冻", color: palette.frozenFg)
                     } else if app.isFrontmost {
                         pillTag("前台", color: palette.accentPrimary)
-                    } else if app.isPlayingAudio {
-                        pillTag("音频", color: palette.accentSecondary)
                     } else if app.isProtectedSystemApp {
                         pillTag("系统", color: palette.textTertiary)
-                    } else if app.totalCpuPercent >= controller.config.busyCpuPercent {
-                        pillTag("活跃", color: palette.caution)
+                    } else if app.isPlayingAudio {
+                        pillTag("音频/麦", color: palette.accentSecondary)
+                    } else if let activity {
+                        switch activity {
+                        case .audio:
+                            pillTag("音频/麦", color: palette.accentSecondary)
+                        case .writing:
+                            pillTag("写盘中", color: palette.caution)
+                        case .working:
+                            pillTag("干活中", color: palette.caution)
+                        case .delayed(let mins):
+                            pillTag("暂缓 \(mins)m", color: palette.accentPrimary)
+                        case .coolingDown:
+                            EmptyView()
+                        }
                     }
                 }
 
@@ -840,33 +852,46 @@ struct MenuBarView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.mini)
-                .frame(width: 68)
+                .frame(width: 66)
 
-                if app.isFrozen {
-                    TactileFXButton(palette: palette) {
-                        controller.thawNow(bundleId: app.bundleId)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(palette.frozenFg)
-                            .frame(width: 22, height: 20)
-                            .background(palette.frozenBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                HStack(spacing: 4) {
+                    if app.isFrozen {
+                        TactileFXButton(palette: palette) {
+                            controller.thawNow(bundleId: app.bundleId)
+                        } label: {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(palette.frozenFg)
+                                .frame(width: 22, height: 20)
+                                .background(palette.frozenBg, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                        .help("立即唤醒")
+                    } else if !app.isFrontmost {
+                        if tier == .freeze || tier == .autoQuit {
+                            TactileFXButton(palette: palette) {
+                                controller.delayApp(bundleId: app.bundleId, minutes: 30)
+                            } label: {
+                                Image(systemName: "clock")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .frame(width: 20, height: 20)
+                                    .background(palette.barTrack, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            }
+                            .help("暂缓 30 分钟不自动冻结（适合临时跑纯静默云端长任务）")
+                        }
+                        TactileFXButton(palette: palette) {
+                            controller.freezeNow(app: app)
+                        } label: {
+                            Image(systemName: "snowflake")
+                                .font(.system(size: 10))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 22, height: 20)
+                                .background(palette.barTrack, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                        .help("立即冻结（不关应用）")
                     }
-                    .help("立即唤醒")
-                } else if !app.isFrontmost {
-                    TactileFXButton(palette: palette) {
-                        controller.freezeNow(app: app)
-                    } label: {
-                        Image(systemName: "snowflake")
-                            .font(.system(size: 10))
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(width: 22, height: 20)
-                            .background(palette.barTrack, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-                    .help("立即冻结（不关应用）")
-                } else {
-                    Color.clear.frame(width: 22, height: 20)
                 }
+                .frame(width: 46, alignment: .trailing)
             }
         }
         .hoverGlowRow(palette, isHighlighted: app.isFrozen)

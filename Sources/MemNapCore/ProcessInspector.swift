@@ -66,7 +66,7 @@ public final class ProcessInspector: @unchecked Sendable {
 
     public func inspectRunningApps(now: TimeInterval = Date().timeIntervalSince1970) -> [AppSnapshot] {
         let rawProcs = readAllProcesses(now: now)
-        let audioPids = activeAudioOutputPids()
+        let audioPids = activeAudioPids()
 
         // Build ppid -> children adjacency map
         var childrenByParent: [Int32: [Int32]] = [:]
@@ -280,7 +280,8 @@ public final class ProcessInspector: @unchecked Sendable {
             }
             if rrc == 0 {
                 footprintMB = Double(ri.ri_phys_footprint) / 1_048_576.0
-                diskIO = ri.ri_diskio_bytesread &+ ri.ri_diskio_byteswritten
+                // Count ONLY real disk writes — never `ri_diskio_bytesread` (which includes Swap page-in thrashing!)
+                diskIO = ri.ri_diskio_byteswritten
             }
 
             var cpuPercent = 0.0
@@ -326,8 +327,8 @@ public final class ProcessInspector: @unchecked Sendable {
         return q &* timebaseNumer &+ (r &* timebaseNumer) / timebaseDenom
     }
 
-    /// Queries macOS 14+ CoreAudio for PIDs currently playing audio output (requires zero permissions).
-    private func activeAudioOutputPids() -> Set<Int32> {
+    /// Queries macOS 14+ CoreAudio for PIDs currently playing audio output OR capturing microphone input (zero permissions).
+    private func activeAudioPids() -> Set<Int32> {
         var result = Set<Int32>()
         var addr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
@@ -344,8 +345,13 @@ public final class ProcessInspector: @unchecked Sendable {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &dataSize, &objects) == noErr else {
             return result
         }
-        var runAddr = AudioObjectPropertyAddress(
+        var outAddr = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningOutput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var inAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningInput,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
@@ -355,9 +361,13 @@ public final class ProcessInspector: @unchecked Sendable {
             mElement: kAudioObjectPropertyElementMain
         )
         for obj in objects {
-            var isRunning: UInt32 = 0
-            var runSize = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(obj, &runAddr, 0, nil, &runSize, &isRunning) == noErr, isRunning != 0 {
+            var isOut: UInt32 = 0
+            var isIn: UInt32 = 0
+            var outSize = UInt32(MemoryLayout<UInt32>.size)
+            var inSize = UInt32(MemoryLayout<UInt32>.size)
+            let outActive = AudioObjectGetPropertyData(obj, &outAddr, 0, nil, &outSize, &isOut) == noErr && isOut != 0
+            let inActive = AudioObjectGetPropertyData(obj, &inAddr, 0, nil, &inSize, &isIn) == noErr && isIn != 0
+            if outActive || inActive {
                 var pid: pid_t = 0
                 var pidSize = UInt32(MemoryLayout<pid_t>.size)
                 if AudioObjectGetPropertyData(obj, &pidAddr, 0, nil, &pidSize, &pid) == noErr, pid > 0 {

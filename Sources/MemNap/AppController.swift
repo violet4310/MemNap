@@ -437,6 +437,11 @@ public final class AppController: ObservableObject {
         frozenRecords = freezeController.currentRecords()
     }
 
+    public func activityStatus(for bundleId: String) -> PolicyEngine.AppActivityStatus? {
+        guard config.enabled else { return nil }
+        return policyEngine.activityStatus(for: bundleId)
+    }
+
     public func delayApp(bundleId: String, minutes: Int = 30) {
         policyEngine.delayApp(bundleId: bundleId, by: Double(minutes * 60), now: Date().timeIntervalSince1970)
         if freezeController.isFrozen(bundleId: bundleId) {
@@ -444,7 +449,7 @@ public final class AppController: ObservableObject {
             clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
             frozenRecords = freezeController.currentRecords()
         }
-        lastStatusMessage = "已推迟该应用 \(minutes) 分钟内不自动处理"
+        lastStatusMessage = "已暂缓该应用 \(minutes) 分钟内不自动处理"
     }
 
     public func restartApp(bundleId: String) {
@@ -654,6 +659,15 @@ public final class AppController: ObservableObject {
                     guard freezeRef.freeze(app: app, now: now) else { return }
                     Task { @MainActor [weak self] in
                         guard let self else { return }
+                        // Guard against user clicking snooze / disabling / changing tier while async freeze was in flight
+                        if !self.config.enabled
+                            || self.config.policy(for: app.bundleId) != .freeze
+                            || self.policyEngine.isDelayed(bundleId: app.bundleId) {
+                            _ = self.freezeController.thaw(bundleId: app.bundleId)
+                            self.clickToThawMonitor.clearMenuBarItemRects(for: app.bundleId)
+                            self.frozenRecords = self.freezeController.currentRecords()
+                            return
+                        }
                         self.clickToThawMonitor.storeMenuBarItemRects(rects, for: app.bundleId)
                         self.frozenRecords = self.freezeController.currentRecords()
                         PetWindowController.shared.syncRenderState(from: self)
@@ -684,7 +698,9 @@ public final class AppController: ObservableObject {
 
         case let .alertMemoryBloat(bundleId, name, footprintMB, suggestRestart):
             let gb = String(format: "%.1f GB", footprintMB / 1024.0)
-            if config.allowOptionalAutoRestartOnBloat && config.policy(for: bundleId) == .freeze {
+            if config.allowOptionalAutoRestartOnBloat
+                && config.policy(for: bundleId) == .freeze
+                && !policyEngine.isDelayed(bundleId: bundleId, now: now) {
                 restartApp(bundleId: bundleId)
                 sendNotification(title: "MemNap 已自动重启膨胀应用", body: "\(name) 内存达 \(gb)，已按设置自动温和重启。")
             } else {
