@@ -79,12 +79,6 @@ struct MemNapApp: App {
             MenuBarLabelView(controller: controller)
         }
         .menuBarExtraStyle(.window)
-
-        Window("MemNap 偏好设置", id: "settings") {
-            SettingsView(controller: controller)
-        }
-        .windowResizability(.contentSize)
-        .defaultSize(width: 500, height: 610)
     }
 }
 

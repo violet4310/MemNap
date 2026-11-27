@@ -26,6 +26,7 @@ final class AppWindowRouter {
     private init() {}
 
     func openDashboard(controller: AppController) {
+        controller.refreshAccessibilityStatus()
         if let win = dashboardWindow {
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -49,6 +50,7 @@ final class AppWindowRouter {
     }
 
     func openSettings(controller: AppController, tab: SettingsTab = .general) {
+        controller.refreshAccessibilityStatus()
         controller.selectedSettingsTab = tab
         if tab == .apps {
             controller.refreshInstalledApps()

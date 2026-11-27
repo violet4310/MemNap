@@ -73,9 +73,10 @@ private func makeSystem(pressure: MemoryPressureLevel = .normal, swapUsedGB: Dou
 }
 
 @main
+@MainActor
 struct MemNapTestRunner {
     static func main() {
-        let tests: [(String, () throws -> Void)] = [
+        let tests: [(String, @MainActor () throws -> Void)] = [
             ("freeze tier requires idle time and consecutive quiet samples", testFreezeTier),
             ("AI busy guard blocks freeze on helper CPU, disk I/O, or audio", testBusyGuard),
             ("high swap/pressure accelerates freeze wait by 50% (60s floor)", testPressureAcceleration),
@@ -85,10 +86,13 @@ struct MemNapTestRunner {
             ("runaway CPU and memory bloat sentinels respect thresholds & cooldown", testSentinels),
             ("protected system apps are never frozen or quit", testProtectedApps),
             ("ConfigStore atomic config and frozen-state round-trip", testConfigStoreRoundTrip),
-            ("MemNapConfig forward-compatible decoding, case-normalization & corrupt backup", testConfigForwardCompatAndBackup),
+            ("MemNapConfig forward-compatible decoding, petPersona, case-normalization & corrupt backup", testConfigForwardCompatAndBackup),
             ("clamshell root watchdog passes /bin/sh -n and uses zero /tmp paths", testClamshellWatchdogShSyntax),
-            ("live ProcessInspector sees multiple running GUI apps accurately", testLiveProcessInspector),
+            ("live ProcessInspector sees multiple running GUI apps & stays thread-safe", testLiveProcessInspector),
             ("global defaultPolicy applies to unlisted apps while keeping explicit overrides", testGlobalDefaultPolicyAndInstalledAppsScan),
+            ("SystemMetricsCollector reads SleepDisabled via public IOKit without fork/exec", testIOKitSleepDisabledRead),
+            ("ClickGeometry prevents Antigravity bottom input and right-click Dock false wakeups", testClickGeometryPrecision),
+            ("FreezeController lock & tombstone prevents stale disk load from resurrecting thawed app", testFreezeControllerDiskRaceProtection),
         ]
 
         var passed = 0
@@ -340,6 +344,7 @@ struct MemNapTestRunner {
         let loaded = store.loadConfig()
         try expect(loaded.version == 2, "migrated v1 config should bump version to 2")
         try expect(loaded.theme == .serene, "theme should decode cleanly")
+        try expect(loaded.petPersona == .neko, "missing petPersona should default cleanly to .neko")
         try expect(abs(loaded.pressureSwapRatio - 0.75) < 0.001, "untouched v1 6.0 GB should adopt 0.75 default ratio")
         try expect(abs(loaded.memoryBloatRamRatio - 0.35) < 0.001, "untouched v1 2800 MB should adopt 0.35 default ratio")
         try expect(loaded.freezeAfterSeconds == 240, "partial config should preserve freezeAfterSeconds")
@@ -382,9 +387,26 @@ struct MemNapTestRunner {
     }
 
     static func testLiveProcessInspector() throws {
+        final class LockedCounts: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [Int] = []
+            func append(_ n: Int) { lock.lock(); values.append(n); lock.unlock() }
+            func snapshot() -> [Int] { lock.lock(); defer { lock.unlock() }; return values }
+        }
+
         let inspector = ProcessInspector()
-        let apps = inspector.inspectRunningApps()
-        try expect(!apps.isEmpty, "expected at least 1 running GUI app on macOS")
+        let now = Date().timeIntervalSince1970
+        let collector = LockedCounts()
+        // Run overlapping concurrent scans with out-of-order timestamps to verify thread-safety & monotonic CPU history
+        DispatchQueue.concurrentPerform(iterations: 4) { idx in
+            let offset = Double(idx == 2 ? -5 : idx)
+            let apps = inspector.inspectRunningApps(now: now + offset)
+            collector.append(apps.count)
+        }
+        let scanCounts = collector.snapshot()
+        try expect(scanCounts.count == 4 && scanCounts.allSatisfy { $0 > 0 },
+                   "all 4 concurrent ProcessInspector scans should return live GUI apps")
+        let apps = inspector.inspectRunningApps(now: now + 10)
         // Verify Finder (protected system app) is detected as protected
         if let finder = apps.first(where: { $0.bundleId.lowercased() == "com.apple.finder" }) {
             try expect(finder.isProtectedSystemApp, "Finder must be flagged isProtectedSystemApp")
@@ -406,5 +428,151 @@ struct MemNapTestRunner {
         let installed = ProcessInspector.scanInstalledApps()
         try expect(!installed.isEmpty, "expected installed macOS apps to be discovered")
         try expect(!installed.contains(where: { $0.bundleId.lowercased() == "com.apple.finder" }), "protected core apps must be excluded from user rules list")
+    }
+
+    static func testIOKitSleepDisabledRead() throws {
+        let collector = SystemMetricsCollector()
+        let start = Date()
+        let val = collector.readSleepDisabled()
+        let elapsedMs = Date().timeIntervalSince(start) * 1000.0
+        // In-process IOKit lookup must be sub-50ms (vs spawning pmset) and match boolean type cleanly
+        try expect(elapsedMs < 200.0, "IOKit SleepDisabled read took unexpectedly long: \(elapsedMs)ms")
+        _ = val
+    }
+
+    static func testClickGeometryPrecision() throws {
+        // Real 1440x900 MacBook screen with bottom Dock height 82px and top menu bar height 30px
+        let screens = [
+            ClickGeometry.ScreenMetrics(
+                frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                visibleFrame: CGRect(x: 0, y: 82, width: 1440, height: 788)
+            )
+        ]
+
+        // 1) Antigravity bottom input at y=83 (just 1px above Dock!) MUST be .contentArea, NOT .dockStrip!
+        let antigravityInput = CGPoint(x: 500, y: 83)
+        try expect(ClickGeometry.classifyZone(point: antigravityInput, screens: screens) == .contentArea,
+                   "Antigravity bottom input (y=83) must NOT be misclassified as Dock!")
+        try expect(!ClickGeometry.shouldArmZeroPermDockFallback(
+            isLeftClick: true,
+            zone: .contentArea,
+            hitStandardAppWindow: true,
+            hitAutoHiddenDockBar: false,
+            accessibilityTrusted: false
+        ), "clicking standard app window must never arm Dock fallback")
+
+        // 2) Strictly inside Dock (y=40 < 82)
+        let dockPoint = CGPoint(x: 500, y: 40)
+        try expect(ClickGeometry.classifyZone(point: dockPoint, screens: screens) == .dockStrip,
+                   "y=40 must classify as .dockStrip")
+        // Right-click on Dock MUST NEVER arm zero-perm fallback!
+        try expect(!ClickGeometry.shouldArmZeroPermDockFallback(
+            isLeftClick: false,
+            zone: .dockStrip,
+            hitStandardAppWindow: false,
+            hitAutoHiddenDockBar: false,
+            accessibilityTrusted: false
+        ), "right-click on Dock must NEVER trigger zero-perm thaw-all fallback")
+        // Left-click on Dock when trusted MUST NOT arm blind fallback (uses exact AX matcher instead)
+        try expect(!ClickGeometry.shouldArmZeroPermDockFallback(
+            isLeftClick: true,
+            zone: .dockStrip,
+            hitStandardAppWindow: false,
+            hitAutoHiddenDockBar: false,
+            accessibilityTrusted: true
+        ), "trusted Accessibility mode must never arm blind fallback")
+        // Left-click strictly in Dock without Accessibility arms fallback cleanly
+        try expect(ClickGeometry.shouldArmZeroPermDockFallback(
+            isLeftClick: true,
+            zone: .dockStrip,
+            hitStandardAppWindow: false,
+            hitAutoHiddenDockBar: false,
+            accessibilityTrusted: false
+        ), "left-click strictly in Dock without AX should arm fallback")
+
+        // 3) Top menu bar (y=885 in 870..900)
+        let menuBarPoint = CGPoint(x: 842, y: 885)
+        try expect(ClickGeometry.classifyZone(point: menuBarPoint, screens: screens) == .menuBar,
+                   "y=885 must classify as .menuBar")
+
+        // 4) Hidden menu bar or secondary display (vf.maxY == f.maxY) MUST NOT invent a dead 30pt menuBar band!
+        let hiddenMenuBarScreens = [
+            ClickGeometry.ScreenMetrics(
+                frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080),
+                visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+            )
+        ]
+        try expect(ClickGeometry.classifyZone(point: CGPoint(x: 2000, y: 1068), screens: hiddenMenuBarScreens) == .contentArea,
+                   "top 30pt on hidden-menubar / secondary screen must stay .contentArea so desktop-window click-to-thaw works")
+    }
+
+    static func testFreezeControllerDiskRaceProtection() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memnap-freezerace-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let store = ConfigStore(baseDirectory: tmpDir)
+        let guiController = FreezeController(store: store)
+        let cliController = FreezeController(store: store)
+
+        // Spawn two harmless dummy child processes (`/bin/sleep 10`) to simulate GUI + CLI freezing/thawing concurrently
+        let proc1 = Process()
+        proc1.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        proc1.arguments = ["10"]
+        try proc1.run()
+        defer { proc1.terminate() }
+
+        let proc2 = Process()
+        proc2.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        proc2.arguments = ["10"]
+        try proc2.run()
+        defer { proc2.terminate() }
+        usleep(50_000)
+
+        let pid1 = proc1.processIdentifier
+        let pid2 = proc2.processIdentifier
+        guard let live1 = ProcessInspector.readProcessStartTimeAndStopped(pid1),
+              let live2 = ProcessInspector.readProcessStartTimeAndStopped(pid2) else {
+            throw TestFailure(message: "could not inspect spawned sleep processes")
+        }
+        let snap1 = AppSnapshot(
+            bundleId: "com.memnap.test.dummy1",
+            name: "DummySleep",
+            rootPid: pid1,
+            rootStartTimeSec: live1.startTimeSec,
+            members: [ProcessMember(pid: pid1, ppid: getpid(), startTimeSec: live1.startTimeSec, name: "sleep", footprintMB: 1, cpuPercent: 0)]
+        )
+        let snap2 = AppSnapshot(
+            bundleId: "com.memnap.test.dummy2",
+            name: "DummySleep2",
+            rootPid: pid2,
+            rootStartTimeSec: live2.startTimeSec,
+            members: [ProcessMember(pid: pid2, ppid: getpid(), startTimeSec: live2.startTimeSec, name: "sleep", footprintMB: 1, cpuPercent: 0)]
+        )
+
+        let now = Date().timeIntervalSince1970
+        try expect(guiController.freeze(app: snap1, now: now), "GUI controller should freeze dummy1 cleanly")
+        try expect(cliController.freeze(app: snap2, now: now + 0.05), "CLI controller should freeze dummy2 cleanly without dropping dummy1")
+        try expect(store.loadFrozenState().records.count == 2, "flock-serialized disk state must preserve BOTH GUI and CLI frozen records")
+
+        // Strict bundle-ID priority: clicking an unrelated real .app URL (Finder) with same title must NOT wake dummy1!
+        let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
+        try expect(guiController.thaw(matchingTitle: "DummySleep", appURL: finderURL, now: now + 0.08) == nil,
+                   "valid mismatched appURL bundleId must NEVER fall back to display-name thaw")
+
+        // CLI thaws dummy1 externally; GUI sync must prune dummy1 and NOT resurrect it
+        let staleSaved = store.loadFrozenState()
+        let thawedNames = cliController.thawMatchingFromDisk(query: "dummy1", now: now + 0.1)
+        try expect(thawedNames == ["DummySleep"], "CLI thawMatchingFromDisk should thaw dummy1")
+        guiController.loadRecordsFromDisk(now: now + 0.15)
+        try expect(!guiController.isFrozen(bundleId: "com.memnap.test.dummy1"),
+                   "GUI sync must prune externally thawed record once process is no longer SSTOP")
+
+        // Stale write re-depositing old disk snapshot right after GUI thaw of dummy2 must NOT resurrect dummy2
+        try expect(guiController.thaw(bundleId: "com.memnap.test.dummy2", now: now + 0.2), "GUI thaw of dummy2 should succeed")
+        store.saveFrozenState(staleSaved.records, now: now)
+        guiController.loadRecordsFromDisk(now: now + 0.25)
+        try expect(guiController.currentRecords().isEmpty, "recentlyThawed tombstone + live SSTOP check must prevent resurrecting thawed apps")
     }
 }

@@ -6,6 +6,8 @@ public final class FreezeController: @unchecked Sendable {
     private let store: ConfigStore
     private let lock = NSLock()
     private var recordsByBundle: [String: FrozenAppRecord] = [:]
+    /// Short-lived tombstones (in seconds) preventing concurrent external disk loads from resurrecting a just-thawed app.
+    private var recentlyThawed: [String: TimeInterval] = [:]
 
     public init(store: ConfigStore) {
         self.store = store
@@ -46,6 +48,11 @@ public final class FreezeController: @unchecked Sendable {
         var rootStopped = false
 
         for m in orderedMembers {
+            // Guard against last-millisecond user switch to this app right before stopping root
+            if m.pid == app.rootPid, NSRunningApplication(processIdentifier: m.pid)?.isActive == true {
+                for entry in stopped { _ = kill(entry.pid, SIGCONT) }
+                return false
+            }
             // Guard against recycled PIDs between snapshot and SIGSTOP
             guard let live = ProcessInspector.readProcessStartTimeAndStopped(m.pid),
                   live.startTimeSec == m.startTimeSec else {
@@ -83,82 +90,112 @@ public final class FreezeController: @unchecked Sendable {
             members: stopped
         )
 
-        mergeExternalDiskRecordsLocked()
         lock.lock()
-        recordsByBundle[key] = record
-        let snapshot = Array(recordsByBundle.values)
+        store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
+            recentlyThawed.removeValue(forKey: key)
+            recordsByBundle[key] = record
+            store.saveFrozenState(Array(recordsByBundle.values), now: now)
+        }
         lock.unlock()
-
-        store.saveFrozenState(snapshot, now: now)
         return true
     }
 
     /// Thaw a single app immediately: root first, children right after.
     @discardableResult
     public func thaw(bundleId: String, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
-        let key = bundleId.lowercased()
-        mergeExternalDiskRecordsLocked()
-        lock.lock()
-        guard let record = recordsByBundle.removeValue(forKey: key) else {
-            lock.unlock()
-            return false
-        }
-        let snapshot = Array(recordsByBundle.values)
-        lock.unlock()
+        thawRecord(bundleId: bundleId, now: now) != nil
+    }
 
-        thawRecord(record)
-        store.saveFrozenState(snapshot, now: now)
-        return true
+    /// Thaw a single app by bundle ID (case-insensitive) and return its record (including exact `rootPid`).
+    @discardableResult
+    public func thawRecord(bundleId: String, now: TimeInterval = Date().timeIntervalSince1970) -> FrozenAppRecord? {
+        let key = bundleId.lowercased()
+        lock.lock()
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
+            guard let record = recordsByBundle.removeValue(forKey: key) else {
+                return nil
+            }
+            recentlyThawed[key] = now
+            thawRecord(record)
+            store.saveFrozenState(Array(recordsByBundle.values), now: now)
+            return record
+        }
     }
 
     /// Thaw by ANY PID belonging to a frozen app (root PID or any child/helper window owner PID).
     /// Returns the thawed record so caller can immediately activate the app & reset idle timers.
     @discardableResult
     public func thaw(anyPid: Int32, now: TimeInterval = Date().timeIntervalSince1970) -> FrozenAppRecord? {
-        mergeExternalDiskRecordsLocked()
         lock.lock()
-        guard let found = recordsByBundle.first(where: {
-            $0.value.rootPid == anyPid || $0.value.members.contains(where: { $0.pid == anyPid })
-        }) else {
-            lock.unlock()
-            return nil
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
+            guard let found = recordsByBundle.first(where: {
+                $0.value.rootPid == anyPid || $0.value.members.contains(where: { $0.pid == anyPid })
+            }) else {
+                return nil
+            }
+            let record = found.value
+            recordsByBundle.removeValue(forKey: found.key)
+            recentlyThawed[found.key] = now
+            thawRecord(record)
+            store.saveFrozenState(Array(recordsByBundle.values), now: now)
+            return record
         }
-        let record = found.value
-        recordsByBundle.removeValue(forKey: found.key)
-        let snapshot = Array(recordsByBundle.values)
-        lock.unlock()
-
-        thawRecord(record)
-        store.saveFrozenState(snapshot, now: now)
-        return record
     }
 
-    /// Thaw by Dock item title or `.app` bundle URL path (used when clicking a frozen app's Dock icon).
+    /// Thaw by Dock / Spotlight item title or `.app` bundle URL path (strict bundle-ID priority before title match).
     @discardableResult
     public func thaw(matchingTitle title: String?, appURL: URL?, now: TimeInterval = Date().timeIntervalSince1970) -> FrozenAppRecord? {
-        mergeExternalDiskRecordsLocked()
         let urlBundleId = appURL.flatMap { Bundle(url: $0)?.bundleIdentifier?.lowercased() }
         let urlName = appURL?.deletingPathExtension().lastPathComponent.lowercased()
-        let normTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Spotlight descriptions sometimes look like "飞书, 应用程序" or "WeChat — Application"
+        let primaryTitle = rawTitle?
+            .components(separatedBy: CharacterSet(charactersIn: ",—–|"))
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
 
         lock.lock()
-        guard let found = recordsByBundle.first(where: { key, rec in
-            if let bid = urlBundleId, key == bid { return true }
-            if let t = normTitle, !t.isEmpty, rec.name.lowercased() == t { return true }
-            if let un = urlName, !un.isEmpty, rec.name.lowercased() == un { return true }
-            return false
-        }) else {
-            lock.unlock()
-            return nil
-        }
-        let record = found.value
-        recordsByBundle.removeValue(forKey: found.key)
-        let snapshot = Array(recordsByBundle.values)
-        lock.unlock()
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
 
-        thawRecord(record)
-        store.saveFrozenState(snapshot, now: now)
-        return record
+            // Pass 1 (authoritative): when clicked item provides a valid bundle ID, match ONLY that exact bundle ID
+            let matchedKey: String?
+            if let bid = urlBundleId {
+                matchedKey = recordsByBundle[bid] != nil ? bid : nil
+            } else {
+                // Pass 2 (fallback when no bundle URL is available): match localized name, URL stem, or English bundle names
+                matchedKey = recordsByBundle.first(where: { _, rec in
+                    let recLow = rec.name.lowercased()
+                    if let t = primaryTitle, !t.isEmpty, (recLow == t || rawTitle == recLow) { return true }
+                    if let un = urlName, !un.isEmpty, recLow == un { return true }
+                    if let t = primaryTitle, !t.isEmpty,
+                       let runningURL = NSRunningApplication(processIdentifier: rec.rootPid)?.bundleURL {
+                        let stem = runningURL.deletingPathExtension().lastPathComponent.lowercased()
+                        if stem == t { return true }
+                        if let bundle = Bundle(url: runningURL) {
+                            let bn = (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)?.lowercased()
+                            let bdn = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)?.lowercased()
+                            if bn == t || bdn == t { return true }
+                        }
+                    }
+                    return false
+                })?.key
+            }
+
+            guard let key = matchedKey, let record = recordsByBundle.removeValue(forKey: key) else {
+                return nil
+            }
+            recentlyThawed[key] = now
+            thawRecord(record)
+            store.saveFrozenState(Array(recordsByBundle.values), now: now)
+            return record
+        }
     }
 
     /// Thaw by root PID (used directly from NSWorkspace activation callback for <2ms latency).
@@ -187,28 +224,47 @@ public final class FreezeController: @unchecked Sendable {
     /// Emergency / shutdown / pre-sleep thaw ALL frozen apps synchronously.
     @discardableResult
     public func thawAll(now: TimeInterval = Date().timeIntervalSince1970) -> Int {
-        mergeExternalDiskRecordsLocked()
         lock.lock()
-        let all = Array(recordsByBundle.values)
-        recordsByBundle.removeAll()
-        lock.unlock()
-
-        for rec in all { thawRecord(rec) }
-        store.saveFrozenState([], now: now)
-        return all.count
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
+            let all = Array(recordsByBundle.values)
+            for key in recordsByBundle.keys {
+                recentlyThawed[key] = now
+            }
+            recordsByBundle.removeAll()
+            for rec in all { thawRecord(rec) }
+            store.saveFrozenState([], now: now)
+            return all.count
+        }
     }
 
     /// Load existing frozen records from disk into memory (used by CLI & GUI poll to stay in sync across processes).
-    public func loadRecordsFromDisk() {
-        mergeExternalDiskRecordsLocked()
+    public func loadRecordsFromDisk(now: TimeInterval = Date().timeIntervalSince1970) {
+        lock.lock()
+        defer { lock.unlock() }
+        store.withFrozenStateFileLock {
+            mergeExternalDiskRecordsHoldingLock(now: now)
+        }
     }
 
-    private func mergeExternalDiskRecordsLocked() {
+    /// MUST only be called while BOTH `lock` AND `store.withFrozenStateFileLock` are held.
+    /// Syncs both directions: drops in-memory records resumed externally (e.g. via CLI) and imports externally frozen records.
+    private func mergeExternalDiskRecordsHoldingLock(now: TimeInterval) {
+        // Expire old tombstones (> 3s)
+        recentlyThawed = recentlyThawed.filter { now - $0.value < 3.0 }
+
+        // Prune any in-memory record whose process has already exited or been resumed externally (e.g. `memnap thaw`)
+        recordsByBundle = recordsByBundle.filter { _, rec in
+            guard let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid) else { return false }
+            return live.startTimeSec == rec.rootStartTimeSec && live.isStopped
+        }
+
         let saved = store.loadFrozenState()
         guard !saved.records.isEmpty else { return }
-        lock.lock()
         for rec in saved.records {
             let key = rec.bundleId.lowercased()
+            if recentlyThawed[key] != nil { continue }
             if recordsByBundle[key] == nil,
                let live = ProcessInspector.readProcessStartTimeAndStopped(rec.rootPid),
                live.startTimeSec == rec.rootStartTimeSec,
@@ -216,49 +272,59 @@ public final class FreezeController: @unchecked Sendable {
                 recordsByBundle[key] = rec
             }
         }
-        lock.unlock()
     }
 
-    /// Thaw any frozen apps on disk matching `query` (by bundleId or name, case-insensitive). Returns count of apps thawed.
+    /// Thaw any frozen apps on disk matching `query` (by bundleId or name, case-insensitive). Returns names of apps thawed.
     @discardableResult
     public func thawMatchingFromDisk(query: String, now: TimeInterval = Date().timeIntervalSince1970) -> [String] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return [] }
-        let saved = store.loadFrozenState()
-        var remaining: [FrozenAppRecord] = []
-        var thawedNames: [String] = []
-        for rec in saved.records {
-            if rec.bundleId.lowercased().contains(needle) || rec.name.lowercased().contains(needle) {
-                thawRecord(rec)
-                thawedNames.append(rec.name)
-            } else {
-                remaining.append(rec)
+        lock.lock()
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            let saved = store.loadFrozenState()
+            var remaining: [FrozenAppRecord] = []
+            var thawedNames: [String] = []
+            for rec in saved.records {
+                if rec.bundleId.lowercased().contains(needle) || rec.name.lowercased().contains(needle) {
+                    thawRecord(rec)
+                    recordsByBundle.removeValue(forKey: rec.bundleId.lowercased())
+                    recentlyThawed[rec.bundleId.lowercased()] = now
+                    thawedNames.append(rec.name)
+                } else {
+                    remaining.append(rec)
+                }
             }
+            if !thawedNames.isEmpty {
+                store.saveFrozenState(remaining, now: now)
+            }
+            return thawedNames
         }
-        if !thawedNames.isEmpty {
-            store.saveFrozenState(remaining, now: now)
-        }
-        return thawedNames
     }
 
     /// Crash-recovery on startup (or `memnap thaw-all` CLI): verifies exact PID startTimeSec + SSTOP before SIGCONT.
     @discardableResult
     public func recoverOrphanedFrozenFromDisk() -> Int {
-        let saved = store.loadFrozenState()
-        guard !saved.records.isEmpty else { return 0 }
-        var thawedPids = 0
-        for rec in saved.records {
-            for entry in rec.members {
-                guard let live = ProcessInspector.readProcessStartTimeAndStopped(entry.pid) else { continue }
-                if live.startTimeSec == entry.startTimeSec && live.isStopped {
-                    if kill(entry.pid, SIGCONT) == 0 {
-                        thawedPids += 1
+        lock.lock()
+        defer { lock.unlock() }
+        return store.withFrozenStateFileLock {
+            let saved = store.loadFrozenState()
+            guard !saved.records.isEmpty else { return 0 }
+            var thawedPids = 0
+            for rec in saved.records {
+                for entry in rec.members {
+                    guard let live = ProcessInspector.readProcessStartTimeAndStopped(entry.pid) else { continue }
+                    if live.startTimeSec == entry.startTimeSec && live.isStopped {
+                        if kill(entry.pid, SIGCONT) == 0 {
+                            thawedPids += 1
+                        }
                     }
                 }
             }
+            recordsByBundle.removeAll()
+            store.saveFrozenState([])
+            return thawedPids
         }
-        store.saveFrozenState([])
-        return thawedPids
     }
 
     /// Graceful Cmd+Q style quit, thawing first if currently frozen so the app can save cleanly.

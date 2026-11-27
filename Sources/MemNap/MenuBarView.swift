@@ -47,10 +47,16 @@ struct MenuBarLabelView: View {
 
 struct MenuBarView: View {
     @ObservedObject var controller: AppController
-    @Environment(\.openWindow) private var openWindow
     @State private var showAllApps = false
 
     private var palette: ThemePalette { controller.config.theme.palette }
+
+    private var shouldShowAccessibilityTip: Bool {
+        guard !controller.accessibilityTrusted && !controller.dismissedAccessibilityBanner else { return false }
+        return controller.config.defaultPolicy == .freeze
+            || !controller.frozenRecords.isEmpty
+            || controller.config.appPolicies.values.contains(.freeze)
+    }
 
     private var visibleApps: [AppSnapshot] {
         showAllApps ? controller.apps : Array(controller.apps.prefix(5))
@@ -87,6 +93,10 @@ struct MenuBarView: View {
                     statusToast(msg)
                 }
 
+                if shouldShowAccessibilityTip {
+                    accessibilityTipBanner
+                }
+
                 if !controller.alerts.isEmpty {
                     alertsSection
                 }
@@ -108,6 +118,9 @@ struct MenuBarView: View {
         .frame(width: 408)
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
+        .onAppear {
+            controller.refreshAccessibilityStatus()
+        }
     }
 
     // MARK: - Top Brand, Pet Toggle & Theme Switcher Bar
@@ -401,6 +414,48 @@ struct MenuBarView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(palette.cardElevatedFill)
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(palette.cardBorderGradient, lineWidth: 0.7))
+        )
+    }
+
+    // MARK: - Recommended Accessibility Banner
+
+    private var accessibilityTipBanner: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "hand.tap.fill")
+                .font(.system(size: 10.5))
+                .foregroundStyle(palette.accentPrimary)
+            Text("推荐开启「辅助功能」：精准唤醒 Dock / 顶栏 / 启动台，零误触")
+                .font(.system(size: 10))
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            TactileFXButton(palette: palette) {
+                controller.requestAccessibilityPermission()
+            } label: {
+                Text("去开启")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(.white)
+                    .background(palette.accentGradient, in: Capsule())
+                    .fixedSize()
+            }
+            Button {
+                controller.dismissedAccessibilityBanner = true
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(palette.textTertiary)
+                    .padding(3)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(palette.cardElevatedFill)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.accentPrimary.opacity(0.35), lineWidth: 0.75))
         )
     }
 

@@ -10,7 +10,7 @@
 [![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-0EA5E9?style=flat-square&logo=apple&logoColor=white)](https://github.com/violet4310/MemNap)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0%20Native-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-10B981?style=flat-square)](Package.swift)
-[![Zero Permissions](https://img.shields.io/badge/Accessibility%20%2F%20Screen%20Perm-Not%20Required-8B5CF6?style=flat-square)](docs/GUIDE.md)
+[![Zero Idle CPU Pet](https://img.shields.io/badge/Idle%20CPU-0.0%25%20Pet%20%2B%20IOKit-8B5CF6?style=flat-square)](docs/GUIDE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)](LICENSE)
 
 [**快速安装**](#-30-秒快速上手--quick-start) · [**完整使用说明书 (中文)**](docs/GUIDE.md) · [**为什么选 MemNap**](#-为什么是-memnap对比市面工具) · [**CLI 自动化**](#-命令行-cli--raycast--ai-agent-集成)
@@ -73,14 +73,17 @@
   - 手动点关闭、App 退出或意外崩溃时**免第二次密码**自动恢复
   - 启动自动巡检历史残留的 `SleepDisabled = 1`，发现即弹顶部红色横幅 **一键救命恢复**。
 
-### 5. 高级感双主题点击动效 + 可爱桌面小宠物（Nappy，可一键开关）
-- **✦ 绚烂 · 极光科技（Radiant）**：深空暗夜毛玻璃、24 刻度彗星光点轨道仪表盘、微光点阵；**每次点击触发霓虹能量冲击波 + 星芒粒子迸发 + 弹簧按压**。
-- **◯ 宁静 · 宣纸浅瓷（Serene）**：温润宣纸米白与青岚矿石低饱和配色、细线表盘；**每次点击泛起双圈青岚水波涟漪 + 温润瓷面回弹**。
-- **可爱桌面小宠物（Nappy，支持随时开关）**：
-  - 随主题自动切换为 **发光晶灵团子**（Radiant）或 **嫩芽瓷白小云团**（Serene），支持自然眨眼、眼神跟随鼠标、自由拖动记忆位置。
-  - **主动小窗播报 + 点击随时回看**：内存膨胀告警、后台冻结、合盖护航开关时，Nappy 会自动跳起在头顶弹出气泡卡片（带「温和重启 / 忽略」按钮），自动消失后**随时点击 Nappy 即可重新查看全部未处理告警、实时内存与合盖倒计时**。
-  - **右键直达主程序**：右键菜单支持直接打开 MemNap 主面板、全部应用规则与设置、切换主题、冻结/唤醒或隐藏桌宠。
-- **全量应用规则与全局默认策略**：设置页提供「全部应用规则」标签页，扫描本机全部已安装应用（含未启动应用），并支持将未单独配置的应用统一设为默认「观望 / 冻结 / 自动退」（实现「白名单永活或冻结，其余全部自动退」）。
+### 5. 高级感双主题 + 5 套零待机 CPU 二次元漫画桌宠（可一键开关）
+- **✦ 绚烂 · 极光科技（Radiant）**：深空暗夜毛玻璃、24 刻度彗星光点轨道仪表盘、微光点阵；点击触发精致弹簧与波纹回馈。
+- **◯ 宁静 · 宣纸浅瓷（Serene）**：温润宣纸米白与青岚矿石低饱和配色、细线表盘、清雅瓷面回弹。
+- **5 套内置 2D 二次元漫画桌宠（0.0% 待机 CPU，无常驻轮询/帧动画）**：
+  - 内置 **星野猫娘 / 绯樱狐巫女 / 月见垂耳兔 / 极光机娘 / 经典团子** 五套赛璐珞描边手绘风格形象，支持在「设置」或桌宠右键菜单随时切换。
+  - **主动小窗播报 + 点击随时回看**：内存膨胀告警、后台冻结、合盖护航开关时，桌宠会轻跳弹出气泡卡片（带「温和重启 / 忽略」按钮），消失后**随时单击桌宠即可回看实时内存、合盖倒计时与快捷操作**；息屏自动降频巡检，待机能耗极低。
+  - **右键直达主程序**：右键菜单支持切换桌宠形象、切换界面主题、打开 MemNap 主界面、全部应用规则与设置、冻结/唤醒或隐藏桌宠。
+- **五重无感唤醒 + 推荐可选「精准点击唤醒（辅助功能）」**：
+  - 零权限即可支持 **桌面窗口直点唤醒**、**`Cmd+Tab` 切换瞬醒** 与 **Dock 左键严格兜底**；
+  - 在设置中一键开启推荐的「辅助功能权限」后，进一步解锁 **Dock 精准单点唤醒**、**顶部菜单栏托盘图标（微信/飞书/QQ）预缓存瞬醒** 与 **聚焦搜索 / 启动台点击唤醒**，彻底零误触。
+- **全量应用规则与全局默认策略**：设置页提供「全部应用规则」标签页，扫描本机全部已安装应用（含未启动应用），并支持将未单独配置的应用统一设为默认「观望 / 冻结 / 自动退」。
 
 <p align="center">
   <img src="docs/assets/preview-pet.png" alt="MemNap Desktop Pet Nappy — Radiant Crystal & Serene Mochi" width="880" />
@@ -111,7 +114,7 @@
 
 - **硬编码系统保护名单**：Finder、Dock、输入法、ControlCenter、WindowManager、CoreServices 与 MemNap 自身永不可冻结或退出。
 - **崩溃与休眠/关机零残留**：每次冻结前校验进程启动时间防 PID 复用误伤，并原子落盘到 `~/.config/memnap/frozen-state.json`；App 退出、`SIGINT`/`SIGTERM`、休眠前、关机注销前同步全部解冻；就算遭遇 `kill -9`，下次启动或运行 `memnap thaw-all` 也会全部安全解冻。
-- **零隐私权限、零系统侵入**：不需要辅助功能权限，不需要录屏权限，不安装任何常驻 Root LaunchDaemon。
+- **最小权限、零系统侵入**：核心内存/进程/休眠/窗口唤醒全部零权限且纯进程内 IOKit 读取（不拉子进程、不装常驻 Root LaunchDaemon）；「辅助功能」为推荐可选项，仅用于精准识别 Dock、顶栏托盘与聚焦搜索图标点击。
 
 ---
 
@@ -121,8 +124,8 @@
 
 ### 方式一：直接下载安装包（推荐，免编译）
 前往 [**Releases 页面**](https://github.com/violet4310/MemNap/releases/latest) 下载：
-- **`MemNap-v0.2.2-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
-- 或 **`MemNap-v0.2.2-macos-arm64.zip`**（解压即用）
+- **`MemNap-v0.2.3-macos-arm64.dmg`**（标准 Mac 安装镜像：双击打开后将 `MemNap.app` 拖入 `Applications` 文件夹即可）
+- 或 **`MemNap-v0.2.3-macos-arm64.zip`**（解压即用）
 
 > **首次打开提示**：本项目为开源自签（Ad-hoc）应用，未购买 Apple 开发者公证；若 macOS 提示“无法验证开发者”，请在 `应用程序` 中右键 `MemNap.app` → 点击「打开」，或在终端执行一次 `xattr -cr /Applications/MemNap.app`。
 
@@ -132,7 +135,7 @@
 git clone https://github.com/violet4310/MemNap.git
 cd MemNap
 
-# 1. 运行全部 12 项单元测试
+# 1. 运行全部 16 项单元测试
 sh scripts/test.sh
 
 # 2. 编译打包 MemNap.app、DMG 安装镜像、ZIP 与 CLI

@@ -25,7 +25,9 @@ public final class ProcessInspector: @unchecked Sendable {
         let sampledAt: TimeInterval
     }
 
+    private let cpuLock = NSLock()
     private var prevCpu: [Int32: CpuSample] = [:]
+    private var lastCpuSampleAt: TimeInterval = 0
     private let selfPid = ProcessInfo.processInfo.processIdentifier
     private let selfBundleId = Bundle.main.bundleIdentifier?.lowercased() ?? "dev.memnap.app"
     private let timebaseNumer: UInt64
@@ -240,7 +242,11 @@ public final class ProcessInspector: @unchecked Sendable {
         let myUid = getuid()
         var out: [RawProc] = []
         out.reserveCapacity(actualCount)
-        var alivePids = Set<Int32>()
+        cpuLock.lock()
+        let prevSnapshot = prevCpu
+        cpuLock.unlock()
+        var nextCpu: [Int32: CpuSample] = [:]
+        nextCpu.reserveCapacity(actualCount)
 
         var pathBuf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -253,7 +259,6 @@ public final class ProcessInspector: @unchecked Sendable {
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, bsdSize) == bsdSize else { continue }
             // Only inspect current user's processes (cannot signal other users anyway)
             if bsd.pbi_uid != myUid { continue }
-            alivePids.insert(pid)
 
             let name = withUnsafeBytes(of: bsd.pbi_name) { raw -> String in
                 let bytes = raw.prefix { $0 != 0 }
@@ -284,13 +289,13 @@ public final class ProcessInspector: @unchecked Sendable {
             if proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &tinfo, taskSize) == taskSize {
                 // On Apple Silicon macOS, mach_timebase_info is 125/3 ns per tick or 1/1; use exact timebase!
                 let totalNs = ticksToNanoseconds(tinfo.pti_total_user &+ tinfo.pti_total_system)
-                if let prev = prevCpu[pid], prev.startTimeSec == startSec, now > prev.sampledAt, totalNs >= prev.totalTimeNs {
+                if let prev = prevSnapshot[pid], prev.startTimeSec == startSec, now > prev.sampledAt, totalNs >= prev.totalTimeNs {
                     let dtNs = (now - prev.sampledAt) * 1_000_000_000.0
                     if dtNs > 10_000_000 { // > 10ms
                         cpuPercent = (Double(totalNs - prev.totalTimeNs) / dtNs) * 100.0
                     }
                 }
-                prevCpu[pid] = CpuSample(startTimeSec: startSec, totalTimeNs: totalNs, sampledAt: now)
+                nextCpu[pid] = CpuSample(startTimeSec: startSec, totalTimeNs: totalNs, sampledAt: now)
             }
 
             out.append(RawProc(
@@ -306,8 +311,13 @@ public final class ProcessInspector: @unchecked Sendable {
             ))
         }
 
-        // Prune exited PIDs from CPU history
-        prevCpu = prevCpu.filter { alivePids.contains($0.key) }
+        // Atomically replace CPU history only if this scan is at least as recent as the last published baseline
+        cpuLock.lock()
+        if now >= lastCpuSampleAt {
+            prevCpu = nextCpu
+            lastCpuSampleAt = now
+        }
+        cpuLock.unlock()
         return out
     }
 

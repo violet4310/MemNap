@@ -24,10 +24,30 @@ final class PetWindowController {
     func syncVisibility(with controller: AppController) {
         guard controller.config.showDesktopPet else { hide(); return }
         let panel = ensurePanel(for: controller)
+        syncRenderState(from: controller)
         if !panel.isVisible {
             panel.setFrameOrigin(restoredOrigin(from: controller.config))
         }
         panel.orderFrontRegardless()
+    }
+
+    func syncRenderState(from controller: AppController) {
+        guard let vm = viewModel else { return }
+        let stressed: Bool = if case .normal = controller.system.pressure { false } else { true }
+        vm.updateRenderState(PetRenderState(
+            persona: controller.config.petPersona,
+            theme: controller.config.theme,
+            sleeping: !controller.frozenRecords.isEmpty,
+            stressed: stressed,
+            clamshellActive: controller.clamshellStatus.active,
+            hasAlertDot: !controller.alerts.isEmpty || controller.clamshellStatus.residualSleepDisabledDetected,
+            residualSleepDetected: controller.clamshellStatus.residualSleepDisabledDetected,
+            screenAsleep: controller.screenAsleep
+        ))
+    }
+
+    func showPopup(_ evt: PetPopupEvent) {
+        viewModel?.showPopup(evt)
     }
 
     func hide() {
@@ -62,14 +82,10 @@ final class PetWindowController {
         let vm = PetViewModel()
         self.viewModel = vm
 
-        let hooks = PetWindowHooks(
-            frame: { [weak self] in self?.panel?.frame }
-        )
-
         let container = NSView(frame: NSRect(origin: .zero, size: Self.petSize))
         container.autoresizingMask = [.width, .height]
 
-        let host = PetHostingView(rootView: DesktopPetView(controller: controller, viewModel: vm, hooks: hooks))
+        let host = PetHostingView(rootView: DesktopPetView(controller: controller, viewModel: vm))
         host.sizingOptions = []
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
@@ -116,16 +132,29 @@ final class PetWindowController {
         })
         menu.addItem(.separator())
 
-        let themeItem = NSMenuItem(title: "切换主题", action: nil, keyEquivalent: "")
+        let personaItem = NSMenuItem(title: "切换桌宠形象", action: nil, keyEquivalent: "")
+        let personaSub = NSMenu()
+        for persona in PetPersona.allCases {
+            let item = makeMenuItem("\(persona.displayName) · \(persona.subtitle)") { [weak self] in
+                controller.setPetPersona(persona)
+                self?.viewModel?.quickHop()
+            }
+            item.state = controller.config.petPersona == persona ? .on : .off
+            personaSub.addItem(item)
+        }
+        personaItem.submenu = personaSub
+        menu.addItem(personaItem)
+
+        let themeItem = NSMenuItem(title: "切换界面主题", action: nil, keyEquivalent: "")
         let themeSub = NSMenu()
         let radItem = makeMenuItem("✦ 绚烂 · 极光科技") { [weak self] in
             controller.setTheme(.radiant)
-            self?.viewModel?.bounce(.hop)
+            self?.viewModel?.quickHop()
         }
         radItem.state = isRadiant ? .on : .off
         let serItem = makeMenuItem("◯ 宁静 · 宣纸浅瓷") { [weak self] in
             controller.setTheme(.serene)
-            self?.viewModel?.bounce(.hop)
+            self?.viewModel?.quickHop()
         }
         serItem.state = isRadiant ? .off : .on
         themeSub.addItem(radItem)
@@ -135,12 +164,12 @@ final class PetWindowController {
 
         menu.addItem(.separator())
         menu.addItem(makeMenuItem("立即冻结闲置后台") { [weak self] in
-            _ = controller.freezeEligibleNow()
-            self?.viewModel?.bounce(.hop)
+            controller.freezeEligibleNow()
+            self?.viewModel?.quickHop()
         })
         menu.addItem(makeMenuItem("全部唤醒") { [weak self] in
             controller.thawAll()
-            self?.viewModel?.bounce(.hop)
+            self?.viewModel?.quickHop()
         })
         menu.addItem(.separator())
         menu.addItem(makeMenuItem("隐藏桌面小宠物") {

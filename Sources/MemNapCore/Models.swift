@@ -19,6 +19,34 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum PetPersona: String, Codable, CaseIterable, Sendable {
+    case neko = "neko"
+    case kitsune = "kitsune"
+    case usagi = "usagi"
+    case mecha = "mecha"
+    case mochi = "mochi"
+
+    public var displayName: String {
+        switch self {
+        case .neko: return "星野猫娘"
+        case .kitsune: return "绯樱狐巫女"
+        case .usagi: return "月见垂耳兔"
+        case .mecha: return "极光机娘"
+        case .mochi: return "经典团子"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .neko: return "赛博水手结 · 元气猫耳"
+        case .kitsune: return "和风狐耳 · 绯红樱花簪"
+        case .usagi: return "软萌垂耳 · 弯月星夜披肩"
+        case .mecha: return "霓虹耳翼 · 赛博晶体瞳"
+        case .mochi: return "经典极光 / 宣纸小团子"
+        }
+    }
+}
+
 public enum PolicyTier: String, Codable, CaseIterable, Sendable {
     case keepAlive = "keep_alive"
     case freeze = "freeze"
@@ -209,6 +237,7 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
     public var clamshellMinBatteryPercent: Int = 20
     public var clamshellRequireACPower: Bool = false
     public var showDesktopPet: Bool = true
+    public var petPersona: PetPersona = .neko
     public var petPositionX: Double? = nil
     public var petPositionY: Double? = nil
     /// Default policy for any app not explicitly configured in `appPolicies`.
@@ -221,7 +250,7 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         case busyCpuPercent, busyMemberCpuPercent, busyDiskIOBytesPerTick, quietSamplesRequired
         case pressureAccelerate, pressureSwapRatio, runawayCpuPercent, runawayCpuSeconds
         case memoryBloatRamRatio, bloatAlertCooldownSeconds, allowOptionalAutoRestartOnBloat
-        case clamshellMinBatteryPercent, clamshellRequireACPower, showDesktopPet, petPositionX, petPositionY
+        case clamshellMinBatteryPercent, clamshellRequireACPower, showDesktopPet, petPersona, petPositionX, petPositionY
         case defaultPolicy, appPolicies
     }
 
@@ -290,6 +319,12 @@ public struct MemNapConfig: Codable, Sendable, Equatable {
         self.clamshellMinBatteryPercent = try c.decodeIfPresent(Int.self, forKey: .clamshellMinBatteryPercent) ?? d.clamshellMinBatteryPercent
         self.clamshellRequireACPower = try c.decodeIfPresent(Bool.self, forKey: .clamshellRequireACPower) ?? d.clamshellRequireACPower
         self.showDesktopPet = try c.decodeIfPresent(Bool.self, forKey: .showDesktopPet) ?? d.showDesktopPet
+        if let rawPersona = try c.decodeIfPresent(String.self, forKey: .petPersona),
+           let parsedPersona = PetPersona(rawValue: rawPersona.lowercased()) {
+            self.petPersona = parsedPersona
+        } else {
+            self.petPersona = d.petPersona
+        }
         self.petPositionX = try c.decodeIfPresent(Double.self, forKey: .petPositionX)
         self.petPositionY = try c.decodeIfPresent(Double.self, forKey: .petPositionY)
 

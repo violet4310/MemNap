@@ -1,8 +1,9 @@
 import Darwin
 import Foundation
+import IOKit
 import IOKit.ps
 
-public final class SystemMetricsCollector: @unchecked Sendable {
+public final class SystemMetricsCollector: Sendable {
     public init() {}
 
     public func collect() -> SystemSnapshot {
@@ -25,25 +26,16 @@ public final class SystemMetricsCollector: @unchecked Sendable {
         )
     }
 
+    /// Reads `SleepDisabled` directly in-process via public IOKit `IOPMrootDomain` registry property (zero fork/exec!).
     public func readSleepDisabled() -> Bool {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        proc.arguments = ["-g"]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else { return false }
-            for line in text.split(separator: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("SleepDisabled") {
-                    return trimmed.split(whereSeparator: \.isWhitespace).last == "1"
-                }
-            }
-        } catch {}
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard service != 0 else { return false }
+        defer { IOObjectRelease(service) }
+        guard let raw = IORegistryEntryCreateCFProperty(service, "SleepDisabled" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() else {
+            return false
+        }
+        if let flag = raw as? Bool { return flag }
+        if let num = raw as? NSNumber { return num.boolValue }
         return false
     }
 

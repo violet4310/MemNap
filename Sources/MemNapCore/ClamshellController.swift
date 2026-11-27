@@ -35,12 +35,19 @@ public final class ClamshellController: @unchecked Sendable {
 
     // Open-lid keep-awake (no admin needed)
     private var openLidAssertion: IOPMAssertionID = 0
-    public private(set) var openLidKeepAwake: Bool = false
+    private var _openLidKeepAwake: Bool = false
+    public var openLidKeepAwake: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _openLidKeepAwake
+    }
 
     // Closed-lid session (sentinel child PID owned by MemNap; killing it signals root watchdog to restore sleep=0)
     private var sentinelProc: Process?
     private var rootOsascriptProc: Process?
+    private var launching: Bool = false
     private var expiresAt: TimeInterval?
+    private var disabledAt: TimeInterval?
     private var minBatteryPercent: Int = 20
     private var requireACPower: Bool = false
 
@@ -52,16 +59,23 @@ public final class ClamshellController: @unchecked Sendable {
 
     public func status(currentSleepDisabled: Bool? = nil) -> ClamshellStatus {
         let sleepOff = currentSleepDisabled ?? metrics.readSleepDisabled()
+        let now = Date().timeIntervalSince1970
         lock.lock()
         let running = sentinelProc?.isRunning == true && rootOsascriptProc?.isRunning == true
-        let exp = running ? expiresAt : nil
+        let isLaunching = launching
+        let exp = (running || isLaunching) ? expiresAt : nil
         let minBatt = minBatteryPercent
         let reqAC = requireACPower
-        if !running {
+        if !running && !isLaunching {
             sentinelProc = nil
             rootOsascriptProc = nil
             expiresAt = nil
         }
+        if !sleepOff {
+            disabledAt = nil
+        }
+        // Grace window (6s) after user/app explicitly turns off closed-lid mode while root watchdog restores SleepDisabled=0
+        let inShutdownGrace = disabledAt.map { now - $0 < 6.0 } ?? false
         lock.unlock()
 
         return ClamshellStatus(
@@ -69,14 +83,14 @@ public final class ClamshellController: @unchecked Sendable {
             expiresAt: exp,
             minBatteryPercent: minBatt,
             requireACPower: reqAC,
-            residualSleepDisabledDetected: !running && sleepOff
+            residualSleepDisabledDetected: !running && !isLaunching && sleepOff && !inShutdownGrace
         )
     }
 
     public func setOpenLidKeepAwake(_ enabled: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        if enabled == openLidKeepAwake { return }
+        if enabled == _openLidKeepAwake { return }
         if enabled {
             var id: IOPMAssertionID = 0
             let rc = IOPMAssertionCreateWithName(
@@ -87,14 +101,14 @@ public final class ClamshellController: @unchecked Sendable {
             )
             if rc == kIOReturnSuccess {
                 openLidAssertion = id
-                openLidKeepAwake = true
+                _openLidKeepAwake = true
             }
         } else {
             if openLidAssertion != 0 {
                 IOPMAssertionRelease(openLidAssertion)
                 openLidAssertion = 0
             }
-            openLidKeepAwake = false
+            _openLidKeepAwake = false
         }
     }
 
@@ -161,19 +175,42 @@ public final class ClamshellController: @unchecked Sendable {
         lock.lock()
         self.sentinelProc = sentinel
         self.rootOsascriptProc = osa
+        self.launching = true
         self.expiresAt = durationSeconds > 0 ? Date().timeIntervalSince1970 + Double(durationSeconds) : nil
+        self.disabledAt = nil
         self.minBatteryPercent = safeMinBatt
         self.requireACPower = requireACPower
         lock.unlock()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let clearLaunchState = {
+                guard let self else { return }
+                self.lock.lock()
+                self.launching = false
+                if self.sentinelProc === sentinel {
+                    self.sentinelProc = nil
+                    self.rootOsascriptProc = nil
+                    self.expiresAt = nil
+                }
+                self.lock.unlock()
+            }
+
             do {
                 try osa.run()
             } catch {
                 sentinel.terminate()
+                clearLaunchState()
                 completion(.failure(error))
                 return
             }
+
+            // `osa` is now running; clear launching flag so `status()` checks live `isRunning` normally
+            if let self {
+                self.lock.lock()
+                self.launching = false
+                self.lock.unlock()
+            }
+
             // Wait up to 45s for Touch ID / password auth and confirmed 0 -> 1 SleepDisabled transition
             let authDeadline = Date().addingTimeInterval(45.0)
             while osa.isRunning && Date() < authDeadline {
@@ -185,6 +222,7 @@ public final class ClamshellController: @unchecked Sendable {
             }
             if !osa.isRunning {
                 sentinel.terminate()
+                clearLaunchState()
                 let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
                 let msg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "管理员授权已取消或失败"
                 completion(.failure(NSError(domain: "MemNap.Clamshell", code: Int(osa.terminationStatus), userInfo: [NSLocalizedDescriptionKey: msg])))
@@ -192,6 +230,7 @@ public final class ClamshellController: @unchecked Sendable {
                 // Auth timed out without SleepDisabled transitioning to 1 -> clean up sentinel
                 sentinel.terminate()
                 osa.terminate()
+                clearLaunchState()
                 completion(.failure(NSError(
                     domain: "MemNap.Clamshell",
                     code: -1,
@@ -205,6 +244,9 @@ public final class ClamshellController: @unchecked Sendable {
     public func disableClosedLid() {
         lock.lock()
         let s = sentinelProc
+        if s != nil {
+            disabledAt = Date().timeIntervalSince1970
+        }
         sentinelProc = nil
         expiresAt = nil
         lock.unlock()

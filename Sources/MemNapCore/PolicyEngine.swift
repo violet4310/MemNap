@@ -1,6 +1,7 @@
 import Foundation
 
-public final class PolicyEngine: @unchecked Sendable {
+@MainActor
+public final class PolicyEngine {
     public struct AppTrackState: Sendable, Equatable {
         public var lastActiveAt: TimeInterval
         public var quietStreak: Int = 0

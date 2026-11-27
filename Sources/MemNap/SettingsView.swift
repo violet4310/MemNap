@@ -72,6 +72,7 @@ struct SettingsView: View {
         .preferredColorScheme(palette.colorScheme)
         .animation(.easeInOut(duration: 0.25), value: controller.config.theme)
         .onAppear {
+            controller.refreshAccessibilityStatus()
             if controller.installedApps.isEmpty {
                 controller.refreshInstalledApps()
             }
@@ -83,6 +84,7 @@ struct SettingsView: View {
     private var generalTabBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                accessibilitySection
                 themeSection
                 adaptiveRatioSection
                 cadenceSection
@@ -392,15 +394,65 @@ struct SettingsView: View {
 
     // MARK: - General Tab Sections
 
+    private var accessibilitySection: some View {
+        let trusted = controller.accessibilityTrusted
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill((trusted ? palette.accentPrimary : palette.caution).opacity(0.16))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: trusted ? "checkmark.shield.fill" : "hand.tap.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(trusted ? palette.accentPrimary : palette.caution)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("精准点击唤醒（辅助功能权限）")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+                        Text(trusted ? "已开启" : "推荐开启")
+                            .font(.system(size: 9, weight: .bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background((trusted ? palette.accentPrimary : palette.caution).opacity(0.18), in: Capsule())
+                            .foregroundStyle(trusted ? palette.accentPrimary : palette.caution)
+                    }
+                    Text(trusted
+                         ? "桌面窗口、Dock 拓展坞、顶部菜单栏托盘（微信/飞书/QQ）与聚焦搜索启动台均支持 100% 精准单点唤醒、零误触。"
+                         : "未开启时：桌面窗口与 Cmd+Tab 精准唤醒，Dock 走基础兜底；开启后同步解锁顶栏托盘与启动台精准单点唤醒，彻底防误触。")
+                        .font(.system(size: 10))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 4)
+                if !trusted {
+                    TactileFXButton(palette: palette) {
+                        controller.requestAccessibilityPermission()
+                    } label: {
+                        Text("去开启")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(.white)
+                            .background(palette.accentGradient, in: Capsule())
+                            .fixedSize()
+                    }
+                }
+            }
+        }
+        .glassCard(palette, cornerRadius: 14, padding: 12)
+        .onAppear { controller.refreshAccessibilityStatus() }
+    }
+
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("界面风格与桌面小宠物", subtitle: "支持绚烂科技与淡雅宁静一键切换，桌宠可随时开关")
+            sectionTitle("界面风格与二次元桌宠", subtitle: "零待机空转 CPU 的高质感 2D 主题与 5 套二次元漫画桌宠形象")
 
             HStack(spacing: 10) {
                 themePreviewCard(
                     theme: .radiant,
                     title: "绚烂 · 极光科技",
-                    desc: "深空暗夜玻璃 + 青紫霓虹点击粒子",
+                    desc: "深空暗夜玻璃 + 青紫霓虹触感",
                     previewColors: [
                         Color(hex: 0x07080F),
                         Color(hex: 0x22D3EE),
@@ -410,7 +462,7 @@ struct SettingsView: View {
                 themePreviewCard(
                     theme: .serene,
                     title: "淡雅 · 宁静瓷韵",
-                    desc: "宣纸浅瓷质感 + 青岚水波涟漪",
+                    desc: "宣纸浅瓷质感 + 青岚涟漪",
                     previewColors: [
                         Color(hex: 0xF7F4EE),
                         Color(hex: 0x6E8F7A),
@@ -426,17 +478,70 @@ struct SettingsView: View {
                 set: { controller.setShowDesktopPet($0) }
             )) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("显示桌面小宠物（Nappy）")
+                    Text("显示二次元桌面小宠物（静如漫画、0% 待机 CPU）")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(palette.textPrimary)
-                    Text("异常膨胀、冻结、合盖倒计时自动弹小窗，消失后点击桌宠随时回看，右键可直达主界面")
+                    Text("冻结、异常膨胀、合盖倒计时自动弹小窗，消失后点击桌宠随时回看，右键可换形象或直达主界面")
                         .font(.system(size: 9.5))
                         .foregroundStyle(palette.textSecondary)
                 }
             }
             .tint(palette.accentPrimary)
+
+            if controller.config.showDesktopPet {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("选择桌宠形象（5 套内置 2D 漫画风格）")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
+                        ForEach(PetPersona.allCases, id: \.self) { persona in
+                            personaCard(persona)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
         .glassCard(palette, cornerRadius: 14, padding: 12)
+    }
+
+    private func personaCard(_ persona: PetPersona) -> some View {
+        let selected = controller.config.petPersona == persona
+        return TactileFXButton(palette: palette) {
+            controller.setPetPersona(persona)
+        } label: {
+            HStack(spacing: 8) {
+                PetPersonaMiniAvatar(persona: persona, theme: controller.config.theme)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(persona.displayName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text(persona.subtitle)
+                        .font(.system(size: 9))
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? palette.cardElevatedFill : palette.cardFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        selected ? AnyShapeStyle(palette.accentGradient) : AnyShapeStyle(palette.cardBorderGradient),
+                        lineWidth: selected ? 1.4 : 0.75
+                    )
+            )
+        }
     }
 
     private func themePreviewCard(theme: AppTheme, title: String, desc: String, previewColors: [Color]) -> some View {
