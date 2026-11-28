@@ -7,6 +7,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
     case sakura = "sakura"
     case sketch = "sketch"
     case terminal = "terminal"
+    case wukong = "wukong"
+    case yuzu = "yuzu"
+    case tarot = "tarot"
 
     public var displayName: String {
         switch self {
@@ -16,6 +19,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return "绯樱漫格"
         case .sketch: return "暖纸手账"
         case .terminal: return "极客终端"
+        case .wukong: return "齐天大圣"
+        case .yuzu: return "柚子温泉"
+        case .tarot: return "塔罗星穹"
         }
     }
 
@@ -27,6 +33,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return "漫格"
         case .sketch: return "手账"
         case .terminal: return "终端"
+        case .wukong: return "大圣"
+        case .yuzu: return "温泉"
+        case .tarot: return "星穹"
         }
     }
 
@@ -38,6 +47,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return "camera.macro"
         case .sketch: return "pencil.and.outline"
         case .terminal: return "terminal.fill"
+        case .wukong: return "flame.fill"
+        case .yuzu: return "sun.max.fill"
+        case .tarot: return "moon.stars.fill"
         }
     }
 
@@ -49,6 +61,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return "日系网点漫格 · 赛璐珞狐巫女"
         case .sketch: return "暖纸方格手账 · 绘本围巾柴犬"
         case .terminal: return "黑底荧光绿 CRT · ASCII 迷你电脑"
+        case .wukong: return "黑金赤焰国潮 · 意气风发齐天大圣"
+        case .yuzu: return "奶油柚子温泉 · 佛系顶橘卡皮巴拉"
+        case .tarot: return "午夜皇家星盘 · 占星新月猫头鹰"
         }
     }
 
@@ -60,6 +75,9 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return .mangaKitsune
         case .sketch: return .sketchShiba
         case .terminal: return .retroCRT
+        case .wukong: return .monkeyKing
+        case .yuzu: return .capybara
+        case .tarot: return .astralOwl
         }
     }
 }
@@ -71,6 +89,9 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
     case mangaKitsune = "manga_kitsune"
     case sketchShiba = "sketch_shiba"
     case retroCRT = "retro_crt"
+    case monkeyKing = "monkey_king"
+    case capybara = "capybara"
+    case astralOwl = "astral_owl"
 
     public var displayName: String {
         switch self {
@@ -80,6 +101,9 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
         case .mangaKitsune: return "绯樱狐巫女"
         case .sketchShiba: return "手账围巾柴"
         case .retroCRT: return "复古终端机"
+        case .monkeyKing: return "齐天大圣"
+        case .capybara: return "佛系卡皮巴拉"
+        case .astralOwl: return "星穹占星枭"
         }
     }
 
@@ -91,6 +115,9 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
         case .mangaKitsune: return "日系动漫 · 赛璐珞樱簪狐娘"
         case .sketchShiba: return "温暖绘本 · 格子围巾咖啡柴"
         case .retroCRT: return "极客终端 · 绿屏 ASCII 小电脑"
+        case .monkeyKing: return "玄幻国漫 · 紫金冠红披风战神大圣"
+        case .capybara: return "治愈萌宠 · 顶柚子温泉水豚"
+        case .astralOwl: return "午夜星穹 · 魔法帽新月猫头鹰"
         }
     }
 
@@ -102,6 +129,9 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
         case .mangaKitsune: return .sakura
         case .sketchShiba: return .sketch
         case .retroCRT: return .terminal
+        case .monkeyKing: return .wukong
+        case .capybara: return .yuzu
+        case .astralOwl: return .tarot
         }
     }
 
@@ -113,6 +143,9 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
         case "manga_kitsune", "kitsune", "usagi": return .mangaKitsune
         case "sketch_shiba": return .sketchShiba
         case "retro_crt": return .retroCRT
+        case "monkey_king", "wukong": return .monkeyKing
+        case "capybara", "yuzu": return .capybara
+        case "astral_owl", "tarot": return .astralOwl
         default: return nil
         }
     }

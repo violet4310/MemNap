@@ -448,11 +448,11 @@ struct SettingsView: View {
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(
-                "6 套风格迥异的主题世界（前端 + 桌宠联动）",
-                subtitle: "赛博机甲 / 水墨青瓷 / 8-Bit 像素 / 日系漫格 / 暖纸手账 / 极客终端 — 全部 0% 待机 CPU"
+                "9 套风格迥异的主题世界（前端 + 桌宠联动）",
+                subtitle: "赛博 / 水墨 / 像素 / 漫格 / 手账 / 终端 / 齐天大圣 / 柚子温泉 / 塔罗星穹 — 全部 0% 待机 CPU"
             )
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
                 ForEach(AppTheme.allCases, id: \.self) { t in
                     themeWorldCard(t)
                 }
@@ -500,52 +500,49 @@ struct SettingsView: View {
         return TactileFXButton(palette: palette) {
             controller.setTheme(target, syncPairedPersona: true)
         } label: {
-            HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: targetPal.effectiveRadius(9), style: .continuous)
-                        .fill(LinearGradient(colors: [targetPal.canvasTop, targetPal.canvasBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: targetPal.effectiveRadius(9), style: .continuous)
-                                .strokeBorder(targetPal.cardBorderGradient, lineWidth: max(0.9, targetPal.cardBorderWidth * 0.8))
-                        )
-                        .frame(width: 46, height: 46)
-                    PetPersonaMiniAvatar(persona: target.defaultPersona, theme: target)
-                }
-
-                VStack(alignment: .leading, spacing: 2.5) {
-                    HStack(spacing: 4) {
-                        Image(systemName: target.iconName)
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(targetPal.accentPrimary)
-                        Text(target.displayName)
-                            .font(.system(size: 11.5, weight: .bold, design: targetPal.fontDesign))
-                            .foregroundStyle(palette.textPrimary)
-                        Spacer(minLength: 2)
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 12))
-                            .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: targetPal.effectiveRadius(8), style: .continuous)
+                            .fill(LinearGradient(colors: [targetPal.canvasTop, targetPal.canvasBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: targetPal.effectiveRadius(8), style: .continuous)
+                                    .strokeBorder(targetPal.cardBorderGradient, lineWidth: max(0.9, targetPal.cardBorderWidth * 0.8))
+                            )
+                            .frame(width: 42, height: 42)
+                        PetPersonaMiniAvatar(persona: target.defaultPersona, theme: target)
                     }
 
-                    Text(target.defaultPersona.displayName)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-
-                    HStack(spacing: 4) {
-                        ForEach(0..<targetPal.previewSwatches.count, id: \.self) { idx in
-                            Circle()
-                                .fill(targetPal.previewSwatches[idx])
-                                .frame(width: 8.5, height: 8.5)
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 3) {
+                            Image(systemName: target.iconName)
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(targetPal.accentPrimary)
+                            Text(target.displayName)
+                                .font(.system(size: 11, weight: .bold, design: targetPal.fontDesign))
+                                .foregroundStyle(palette.textPrimary)
+                                .lineLimit(1)
                         }
-                        Text(target.defaultPersona.subtitle.components(separatedBy: " · ").first ?? "")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(palette.textTertiary)
+                        Text(target.defaultPersona.displayName)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
+                        HStack(spacing: 3) {
+                            ForEach(0..<targetPal.previewSwatches.count, id: \.self) { idx in
+                                Circle()
+                                    .fill(targetPal.previewSwatches[idx])
+                                    .frame(width: 7.5, height: 7.5)
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.45))
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(selected ? palette.accentPrimary : palette.textTertiary.opacity(0.75))
+                        }
                     }
                 }
             }
-            .padding(8)
+            .padding(7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: r, style: .continuous)

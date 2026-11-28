@@ -169,6 +169,9 @@ struct OrbitalTelemetryRing: View {
             case .sakura: sakuraRing
             case .sketch: sketchRing
             case .terminal: terminalRing
+            case .wukong: wukongRing
+            case .yuzu: yuzuRing
+            case .tarot: tarotRing
             }
             readout
         }
@@ -286,6 +289,102 @@ struct OrbitalTelemetryRing: View {
         }
     }
 
+    @ViewBuilder private var wukongRing: some View {
+        // Golden headband / fiery cloud halo ring (紧箍鎏金火轮环)
+        let gold = Color(hex: 0xF5B82E)
+        let flame = Color(hex: 0xE63E22)
+        Circle()
+            .stroke(gold.opacity(0.24), lineWidth: 0.8)
+            .padding(line * 1.55)
+        ForEach(0 ..< 8, id: \.self) { i in
+            DiamondPipShape()
+                .fill(Double(i) / 8 < f ? gold : gold.opacity(0.26))
+                .frame(width: 4.0, height: 4.0)
+                .offset(y: -(radius - line - 2.5))
+                .rotationEffect(.degrees(Double(i) * 45))
+        }
+        Circle().stroke(palette.ringTrack, lineWidth: line * 0.95)
+        Circle()
+            .trim(from: 0, to: f)
+            .stroke(
+                AngularGradient(colors: [flame, gold, Color(hex: 0xFFE38A)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360)),
+                style: StrokeStyle(lineWidth: line * 0.95, lineCap: .round)
+            )
+            .rotationEffect(.degrees(-90))
+            .shadow(color: flame.opacity(0.55), radius: 4)
+        Circle()
+            .fill(Color(hex: 0xFFF3C4))
+            .overlay(Circle().stroke(flame, lineWidth: 1.1))
+            .frame(width: line * 1.15, height: line * 1.15)
+            .shadow(color: gold.opacity(0.85), radius: 4)
+            .offset(y: -radius)
+            .rotationEffect(.degrees(360 * f))
+            .opacity(f > 0.005 ? 1 : 0)
+    }
+
+    @ViewBuilder private var yuzuRing: some View {
+        // Plump glossy yuzu-mint jelly ring with tiny yuzu tip
+        let tip = palette.pressureColor(pressure)
+        Circle()
+            .fill(Color(hex: 0xFFFDF7))
+            .padding(line * 0.5)
+        Circle().stroke(palette.ringTrack, lineWidth: line * 1.15)
+        Circle()
+            .trim(from: 0, to: f)
+            .stroke(
+                LinearGradient(colors: [Color(hex: 0xFFB84D), tip], startPoint: .topLeading, endPoint: .bottomTrailing),
+                style: StrokeStyle(lineWidth: line * 1.15, lineCap: .round)
+            )
+            .rotationEffect(.degrees(-90))
+        ZStack {
+            Circle()
+                .fill(Color(hex: 0xFF9F2E))
+                .overlay(Circle().stroke(.white, lineWidth: 1.0))
+                .frame(width: line * 1.35, height: line * 1.35)
+            Ellipse()
+                .fill(Color(hex: 0x45B880))
+                .frame(width: 4.5, height: 2.5)
+                .rotationEffect(.degrees(-25))
+                .offset(x: 2.5, y: -line * 0.72)
+        }
+        .offset(y: -radius)
+        .rotationEffect(.degrees(360 * f))
+        .opacity(f > 0.005 ? 1 : 0)
+    }
+
+    @ViewBuilder private var tarotRing: some View {
+        // Dual antique-gold astrolabe zodiac dial with 12 star pips
+        let gold = Color(hex: 0xE8C374)
+        let violet = Color(hex: 0x8B7CF6)
+        Circle()
+            .stroke(gold.opacity(0.28), lineWidth: 0.75)
+            .padding(line * 1.55)
+        ForEach(0 ..< 12, id: \.self) { i in
+            let major = i % 3 == 0
+            Circle()
+                .fill(Double(i) / 12 < f ? gold : gold.opacity(major ? 0.45 : 0.22))
+                .frame(width: major ? 2.6 : 1.6, height: major ? 2.6 : 1.6)
+                .offset(y: -(radius - line - 2.5))
+                .rotationEffect(.degrees(Double(i) * 30))
+        }
+        Circle().stroke(palette.ringTrack, lineWidth: line * 0.8)
+        Circle()
+            .trim(from: 0, to: f)
+            .stroke(
+                AngularGradient(colors: [violet, gold, Color(hex: 0xFFF0C2)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360)),
+                style: StrokeStyle(lineWidth: line * 0.8, lineCap: .round)
+            )
+            .rotationEffect(.degrees(-90))
+            .shadow(color: gold.opacity(0.45), radius: 4)
+        DiamondPipShape()
+            .fill(Color(hex: 0xFFF3CE))
+            .frame(width: line * 1.35, height: line * 1.35)
+            .shadow(color: gold.opacity(0.85), radius: 3)
+            .offset(y: -radius)
+            .rotationEffect(.degrees(360 * f))
+            .opacity(f > 0.005 ? 1 : 0)
+    }
+
     private var readout: some View {
         let isMono = palette.fontDesign == .monospaced
         return VStack(spacing: -1) {
@@ -307,6 +406,18 @@ struct OrbitalTelemetryRing: View {
 }
 
 // MARK: - Theme Ripple Overlay
+
+private struct DiamondPipShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.midY))
+            p.closeSubpath()
+        }
+    }
+}
 
 struct ThemeRippleOverlay: View {
     private let theme: AppTheme

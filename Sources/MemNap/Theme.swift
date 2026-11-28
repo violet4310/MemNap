@@ -2,7 +2,7 @@ import AppKit
 import MemNapCore
 import SwiftUI
 
-// MARK: - 6 Distinct Visual Theme Palettes (Zero Idle CPU)
+// MARK: - 9 Distinct Visual Theme Palettes (Zero Idle CPU)
 
 struct ThemePalette: Sendable {
     let theme: AppTheme
@@ -41,8 +41,11 @@ struct ThemePalette: Sendable {
         switch theme {
         case .pixel: return min(requested, 4)
         case .terminal: return min(requested, 3)
+        case .wukong: return min(requested, 8)
         case .sakura: return min(requested, 11)
         case .sketch: return min(requested, 10)
+        case .tarot: return min(requested, 10)
+        case .yuzu: return max(requested, 16)
         default: return requested
         }
     }
@@ -78,6 +81,9 @@ struct ThemePalette: Sendable {
             case .sakura: return Color(hex: 0x2FA37C)
             case .sketch: return Color(hex: 0x557C55)
             case .serene: return accentPrimary
+            case .wukong: return Color(hex: 0x5CE1A4)
+            case .yuzu: return Color(hex: 0x38A873)
+            case .tarot: return Color(hex: 0x6EE7B7)
             }
         case .freeze: return accentPrimary
         case .autoQuit: return caution
@@ -206,6 +212,63 @@ struct ThemePalette: Sendable {
         clamshellBg: Color(hex: 0xFFB000, opacity: 0.12), clamshellBorder: Color(hex: 0xFFB000, opacity: 0.45), clamshellFg: Color(hex: 0xFFC94D),
         alertBg: Color(hex: 0xFF4757, opacity: 0.16), alertBorder: Color(hex: 0xFF4757, opacity: 0.55), alertFg: Color(hex: 0xFF6B7A)
     )
+
+    // 7) Mythic Guochao Wukong — Obsidian lacquer, molten gold gilt & vermilion flame clouds, regal serif!
+    static let wukong = ThemePalette(
+        theme: .wukong, colorScheme: .dark, fontDesign: .serif,
+        cardCornerRadius: 8, cardBorderWidth: 1.2, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x160B07), Color(hex: 0xE63E22), Color(hex: 0xF5BE3F)],
+        canvasTop: Color(hex: 0x120906), canvasBottom: Color(hex: 0x231109),
+        auraPrimary: Color(hex: 0xFF5A1F), auraSecondary: Color(hex: 0xF5BE3F), auraTertiary: Color(hex: 0xB91C1C),
+        cardFill: Color(hex: 0x1E110B, opacity: 0.90), cardElevatedFill: Color(hex: 0x2A170F, opacity: 0.95), cardHoverFill: Color(hex: 0x361E14, opacity: 0.98),
+        cardBorderTop: Color(hex: 0xF7C954, opacity: 0.68), cardBorderBottom: Color(hex: 0xD14124, opacity: 0.38),
+        cardShadow: Color(hex: 0x050201, opacity: 0.72),
+        textPrimary: Color(hex: 0xFFF4E2), textSecondary: Color(hex: 0xDFBD92), textTertiary: Color(hex: 0xA8845E),
+        accentPrimary: Color(hex: 0xF5B82E), accentSecondary: Color(hex: 0xE63E22), accentGlow: Color(hex: 0xFF5A1F, opacity: 0.52),
+        caution: Color(hex: 0xFF9F1C),
+        ringTrack: Color(hex: 0x3B2116), barTrack: Color(hex: 0x341D13),
+        frozenBg: Color(hex: 0xF5B82E, opacity: 0.14), frozenBorder: Color(hex: 0xF5B82E, opacity: 0.52), frozenFg: Color(hex: 0xFDE08D),
+        clamshellBg: Color(hex: 0xE63E22, opacity: 0.16), clamshellBorder: Color(hex: 0xE63E22, opacity: 0.52), clamshellFg: Color(hex: 0xFF8C73),
+        alertBg: Color(hex: 0xFF3B30, opacity: 0.18), alertBorder: Color(hex: 0xFF5A4F, opacity: 0.62), alertFg: Color(hex: 0xFF7A70)
+    )
+
+    // 8) Yuzu Onsen Pop — Sunny cream-matcha claymorphic jelly pills, honey tangerine & mint bubbles!
+    static let yuzu = ThemePalette(
+        theme: .yuzu, colorScheme: .light, fontDesign: .rounded,
+        cardCornerRadius: 18, cardBorderWidth: 1.35, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0xFFFBF0), Color(hex: 0xF58A1F), Color(hex: 0x45B880)],
+        canvasTop: Color(hex: 0xFFFBF0), canvasBottom: Color(hex: 0xEBF7EC),
+        auraPrimary: Color(hex: 0xFFB84D), auraSecondary: Color(hex: 0x6CD49C), auraTertiary: Color(hex: 0xFFE380),
+        cardFill: Color(hex: 0xFFFFFF, opacity: 0.92), cardElevatedFill: Color(hex: 0xFFFDF6, opacity: 0.98), cardHoverFill: Color(hex: 0xFFF7E4, opacity: 1.0),
+        cardBorderTop: Color(hex: 0xFFC56B, opacity: 0.62), cardBorderBottom: Color(hex: 0x84D4A7, opacity: 0.48),
+        cardShadow: Color(hex: 0xD98B26, opacity: 0.14),
+        textPrimary: Color(hex: 0x362A1E), textSecondary: Color(hex: 0x705E4A), textTertiary: Color(hex: 0xA6937E),
+        accentPrimary: Color(hex: 0xF2861B), accentSecondary: Color(hex: 0x45B880), accentGlow: Color(hex: 0xFF9E2C, opacity: 0.34),
+        caution: Color(hex: 0xE07A16),
+        ringTrack: Color(hex: 0xF5E7CE), barTrack: Color(hex: 0xEFE4CF),
+        frozenBg: Color(hex: 0x45B880, opacity: 0.13), frozenBorder: Color(hex: 0x45B880, opacity: 0.45), frozenFg: Color(hex: 0x22784E),
+        clamshellBg: Color(hex: 0xF2861B, opacity: 0.13), clamshellBorder: Color(hex: 0xF2861B, opacity: 0.45), clamshellFg: Color(hex: 0xAD580A),
+        alertBg: Color(hex: 0xE84855, opacity: 0.12), alertBorder: Color(hex: 0xE84855, opacity: 0.45), alertFg: Color(hex: 0xC92A38)
+    )
+
+    // 9) Astral Tarot Velvet — Midnight royal indigo, antique champagne gold Art Deco filigree & zodiac stars!
+    static let tarot = ThemePalette(
+        theme: .tarot, colorScheme: .dark, fontDesign: .serif,
+        cardCornerRadius: 10, cardBorderWidth: 0.95, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x0C132E), Color(hex: 0xE8C374), Color(hex: 0x8B7CF6)],
+        canvasTop: Color(hex: 0x090E24), canvasBottom: Color(hex: 0x141D42),
+        auraPrimary: Color(hex: 0x6D5EF6), auraSecondary: Color(hex: 0xE8C374), auraTertiary: Color(hex: 0x38BDF8),
+        cardFill: Color(hex: 0x111838, opacity: 0.88), cardElevatedFill: Color(hex: 0x18224C, opacity: 0.94), cardHoverFill: Color(hex: 0x202D62, opacity: 0.98),
+        cardBorderTop: Color(hex: 0xEAC97E, opacity: 0.58), cardBorderBottom: Color(hex: 0x8B7CF6, opacity: 0.30),
+        cardShadow: Color(hex: 0x030510, opacity: 0.65),
+        textPrimary: Color(hex: 0xF7F1E1), textSecondary: Color(hex: 0xBCC4E6), textTertiary: Color(hex: 0x7D89BA),
+        accentPrimary: Color(hex: 0xE8C374), accentSecondary: Color(hex: 0x8B7CF6), accentGlow: Color(hex: 0xE8C374, opacity: 0.44),
+        caution: Color(hex: 0xF59E0B),
+        ringTrack: Color(hex: 0x1F2B58), barTrack: Color(hex: 0x1C2750),
+        frozenBg: Color(hex: 0x8B7CF6, opacity: 0.16), frozenBorder: Color(hex: 0xE8C374, opacity: 0.48), frozenFg: Color(hex: 0xD2CBFF),
+        clamshellBg: Color(hex: 0xE8C374, opacity: 0.14), clamshellBorder: Color(hex: 0xE8C374, opacity: 0.50), clamshellFg: Color(hex: 0xF6DDA0),
+        alertBg: Color(hex: 0xF43F5E, opacity: 0.16), alertBorder: Color(hex: 0xF43F5E, opacity: 0.50), alertFg: Color(hex: 0xFB7185)
+    )
 }
 
 extension AppTheme {
@@ -217,6 +280,9 @@ extension AppTheme {
         case .sakura: .sakura
         case .sketch: .sketch
         case .terminal: .terminal
+        case .wukong: .wukong
+        case .yuzu: .yuzu
+        case .tarot: .tarot
         }
     }
 }
@@ -289,6 +355,27 @@ struct ThemedCanvasBackground: View {
                 RadialGradient(colors: [palette.auraPrimary.opacity(0.16), .clear],
                                center: UnitPoint(x: 0.5, y: 0.15), startRadius: 0, endRadius: 360)
                 TerminalScanlineBackdrop()
+
+            case .wukong:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.24), palette.auraTertiary.opacity(0.08), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.10), startRadius: 0, endRadius: 310)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.18), .clear],
+                               center: UnitPoint(x: 0.14, y: 0.90), startRadius: 0, endRadius: 300)
+                GuochaoCloudBackdrop()
+
+            case .yuzu:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.24), .clear],
+                               center: UnitPoint(x: 0.14, y: 0.08), startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.22), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.90), startRadius: 0, endRadius: 300)
+                OnsenBubbleBackdrop()
+
+            case .tarot:
+                RadialGradient(colors: [palette.auraPrimary.opacity(0.26), .clear],
+                               center: UnitPoint(x: 0.22, y: 0.12), startRadius: 0, endRadius: 340)
+                RadialGradient(colors: [palette.auraSecondary.opacity(0.16), .clear],
+                               center: UnitPoint(x: 0.85, y: 0.82), startRadius: 0, endRadius: 300)
+                ConstellationBackdrop()
             }
         }
         .ignoresSafeArea()
@@ -433,6 +520,134 @@ private struct TerminalScanlineBackdrop: View {
     }
 }
 
+private struct GuochaoCloudBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            // Traditional Chinese Ruyi scrolling auspicious cloud ribbons (鎏金祥云纹)
+            func drawRuyiCloud(origin: CGPoint, scale s: CGFloat, flip: CGFloat) {
+                var p = Path()
+                // Tail ribbon flowing into twin Ruyi spirals
+                p.move(to: CGPoint(x: origin.x, y: origin.y))
+                p.addCurve(
+                    to: CGPoint(x: origin.x + 48 * s * flip, y: origin.y - 10 * s),
+                    control1: CGPoint(x: origin.x + 18 * s * flip, y: origin.y + 4 * s),
+                    control2: CGPoint(x: origin.x + 30 * s * flip, y: origin.y - 14 * s)
+                )
+                p.addCurve(
+                    to: CGPoint(x: origin.x + 76 * s * flip, y: origin.y - 4 * s),
+                    control1: CGPoint(x: origin.x + 56 * s * flip, y: origin.y - 24 * s),
+                    control2: CGPoint(x: origin.x + 74 * s * flip, y: origin.y - 20 * s)
+                )
+                p.addCurve(
+                    to: CGPoint(x: origin.x + 58 * s * flip, y: origin.y + 6 * s),
+                    control1: CGPoint(x: origin.x + 78 * s * flip, y: origin.y + 6 * s),
+                    control2: CGPoint(x: origin.x + 64 * s * flip, y: origin.y + 10 * s)
+                )
+                p.addCurve(
+                    to: CGPoint(x: origin.x + 98 * s * flip, y: origin.y + 8 * s),
+                    control1: CGPoint(x: origin.x + 68 * s * flip, y: origin.y + 16 * s),
+                    control2: CGPoint(x: origin.x + 94 * s * flip, y: origin.y + 20 * s)
+                )
+                ctx.stroke(p, with: .color(Color(hex: 0xF5BE3F, opacity: 0.22)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+
+                // Soft accompanying crimson-gold cloud mist
+                let mist = CGRect(x: origin.x + (flip > 0 ? 32 : -92) * s, y: origin.y - 18 * s, width: 60 * s, height: 28 * s)
+                ctx.fill(Path(ellipseIn: mist), with: .color(Color(hex: 0xE63E22, opacity: 0.06)))
+            }
+            drawRuyiCloud(origin: CGPoint(x: size.width - 10, y: 38), scale: 1.05, flip: -1)
+            drawRuyiCloud(origin: CGPoint(x: 10, y: size.height - 34), scale: 1.15, flip: 1)
+
+            // Scattered golden ember sparks
+            let embers: [(CGFloat, CGFloat, CGFloat)] = [
+                (0.18, 0.16, 1.8), (0.76, 0.24, 1.4), (0.88, 0.42, 2.0),
+                (0.12, 0.62, 1.5), (0.64, 0.84, 1.9), (0.34, 0.90, 1.3)
+            ]
+            for (rx, ry, rad) in embers {
+                let c = CGRect(x: size.width * rx - rad, y: size.height * ry - rad, width: rad * 2, height: rad * 2)
+                ctx.fill(Path(ellipseIn: c), with: .color(Color(hex: 0xFFD166, opacity: 0.30)))
+            }
+        }
+    }
+}
+
+private struct OnsenBubbleBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            // Gentle Japanese hot-spring water ripples & floating glossy yuzu bubbles
+            let ripples: [(CGFloat, CGFloat, CGFloat, Color)] = [
+                (0.86, 0.14, 42, Color(hex: 0xF2861B, opacity: 0.08)),
+                (0.86, 0.14, 24, Color(hex: 0xF2861B, opacity: 0.11)),
+                (0.14, 0.84, 52, Color(hex: 0x45B880, opacity: 0.09)),
+                (0.14, 0.84, 30, Color(hex: 0x45B880, opacity: 0.12)),
+            ]
+            for (rx, ry, rad, col) in ripples {
+                let rect = CGRect(x: size.width * rx - rad, y: size.height * ry - rad, width: rad * 2, height: rad * 2)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(col), lineWidth: 1.4)
+            }
+            let bubbles: [(CGFloat, CGFloat, CGFloat, Color)] = [
+                (0.10, 0.22, 8, Color(hex: 0xFFB84D, opacity: 0.16)),
+                (0.16, 0.27, 4.5, Color(hex: 0x45B880, opacity: 0.16)),
+                (0.88, 0.66, 9, Color(hex: 0x6CD49C, opacity: 0.16)),
+                (0.82, 0.72, 5, Color(hex: 0xFFB84D, opacity: 0.18)),
+                (0.52, 0.92, 6.5, Color(hex: 0xFFB84D, opacity: 0.14)),
+            ]
+            for (rx, ry, rad, col) in bubbles {
+                let rect = CGRect(x: size.width * rx - rad, y: size.height * ry - rad, width: rad * 2, height: rad * 2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(col))
+                let glint = CGRect(x: rect.minX + rad * 0.45, y: rect.minY + rad * 0.35, width: rad * 0.45, height: rad * 0.45)
+                ctx.fill(Path(ellipseIn: glint), with: .color(.white.opacity(0.55)))
+            }
+        }
+    }
+}
+
+private struct ConstellationBackdrop: View {
+    var body: some View {
+        Canvas { ctx, size in
+            // Art Deco starfield & fine antique-gold constellation lines
+            let pts: [CGPoint] = [
+                CGPoint(x: size.width * 0.12, y: size.height * 0.12),
+                CGPoint(x: size.width * 0.26, y: size.height * 0.08),
+                CGPoint(x: size.width * 0.38, y: size.height * 0.18),
+                CGPoint(x: size.width * 0.78, y: size.height * 0.14),
+                CGPoint(x: size.width * 0.90, y: size.height * 0.25),
+                CGPoint(x: size.width * 0.14, y: size.height * 0.80),
+                CGPoint(x: size.width * 0.28, y: size.height * 0.88),
+                CGPoint(x: size.width * 0.84, y: size.height * 0.82),
+                CGPoint(x: size.width * 0.72, y: size.height * 0.91),
+            ]
+            var links = Path()
+            let edges = [(0, 1), (1, 2), (3, 4), (5, 6), (7, 8)]
+            for (a, b) in edges {
+                links.move(to: pts[a])
+                links.addLine(to: pts[b])
+            }
+            ctx.stroke(links, with: .color(Color(hex: 0xE8C374, opacity: 0.13)), lineWidth: 0.7)
+
+            for (idx, pt) in pts.enumerated() {
+                let r: CGFloat = (idx % 3 == 0) ? 3.2 : 1.7
+                if idx % 3 == 0 {
+                    // 4-point tarot diamond star
+                    var star = Path()
+                    star.move(to: CGPoint(x: pt.x, y: pt.y - r * 1.6))
+                    star.addQuadCurve(to: CGPoint(x: pt.x + r * 1.6, y: pt.y), control: pt)
+                    star.addQuadCurve(to: CGPoint(x: pt.x, y: pt.y + r * 1.6), control: pt)
+                    star.addQuadCurve(to: CGPoint(x: pt.x - r * 1.6, y: pt.y), control: pt)
+                    star.addQuadCurve(to: CGPoint(x: pt.x, y: pt.y - r * 1.6), control: pt)
+                    star.closeSubpath()
+                    ctx.fill(star, with: .color(Color(hex: 0xF2D48A, opacity: 0.34)))
+                } else {
+                    let dot = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+                    ctx.fill(Path(ellipseIn: dot), with: .color(Color(hex: 0xE8C374, opacity: 0.30)))
+                }
+            }
+            // Delicate celestial orbital arc
+            let arcRect = CGRect(x: size.width * 0.55, y: -size.width * 0.35, width: size.width * 0.9, height: size.width * 0.9)
+            ctx.stroke(Path(ellipseIn: arcRect), with: .color(Color(hex: 0xE8C374, opacity: 0.08)), lineWidth: 0.75)
+        }
+    }
+}
+
 private struct SilkSheen: View {
     var body: some View {
         LinearGradient(
@@ -486,6 +701,16 @@ struct GlassCardModifier: ViewModifier {
                                     Color(hex: 0x8B6849, opacity: 0.22),
                                     style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
                                 )
+                                .padding(2.5)
+                        } else if palette.theme == .tarot {
+                            // Art Deco double antique-gold hairline frame
+                            RoundedRectangle(cornerRadius: max(2, r - 3), style: .continuous)
+                                .strokeBorder(Color(hex: 0xE8C374, opacity: 0.18), lineWidth: 0.65)
+                                .padding(3)
+                        } else if palette.theme == .wukong {
+                            // Subtle gilt inner rim for mythic black-gold lacquer cards
+                            RoundedRectangle(cornerRadius: max(2, r - 2.5), style: .continuous)
+                                .strokeBorder(Color(hex: 0xF5BE3F, opacity: 0.16), lineWidth: 0.65)
                                 .padding(2.5)
                         }
                     }

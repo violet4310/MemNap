@@ -191,7 +191,7 @@ struct MenuBarView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("一键切换 6 套风格迥异的前端界面与配套桌宠")
+        .help("一键切换 9 套风格迥异的前端界面与配套桌宠")
     }
 
     // MARK: - Residual SleepDisabled Banner
