@@ -290,32 +290,32 @@ struct OrbitalTelemetryRing: View {
     }
 
     @ViewBuilder private var wukongRing: some View {
-        // Golden headband / fiery cloud halo ring (紧箍鎏金火轮环)
-        let gold = Color(hex: 0xF5B82E)
-        let flame = Color(hex: 0xE63E22)
+        // Dark ink-wash golden halo & molten crimson-gold ring (玄墨金环炽轮)
+        let gold = Color(hex: 0xF5C249)
+        let flame = Color(hex: 0xE6221C)
         Circle()
-            .stroke(gold.opacity(0.24), lineWidth: 0.8)
+            .stroke(gold.opacity(0.28), lineWidth: 0.85)
             .padding(line * 1.55)
         ForEach(0 ..< 8, id: \.self) { i in
             DiamondPipShape()
-                .fill(Double(i) / 8 < f ? gold : gold.opacity(0.26))
-                .frame(width: 4.0, height: 4.0)
+                .fill(Double(i) / 8 < f ? gold : gold.opacity(0.24))
+                .frame(width: 3.8, height: 3.8)
                 .offset(y: -(radius - line - 2.5))
                 .rotationEffect(.degrees(Double(i) * 45))
         }
-        Circle().stroke(palette.ringTrack, lineWidth: line * 0.95)
+        Circle().stroke(palette.ringTrack, lineWidth: line * 0.90)
         Circle()
             .trim(from: 0, to: f)
             .stroke(
-                AngularGradient(colors: [flame, gold, Color(hex: 0xFFE38A)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360)),
-                style: StrokeStyle(lineWidth: line * 0.95, lineCap: .round)
+                AngularGradient(colors: [flame, gold, Color(hex: 0xFFF29E)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360)),
+                style: StrokeStyle(lineWidth: line * 0.90, lineCap: .round)
             )
             .rotationEffect(.degrees(-90))
             .shadow(color: flame.opacity(0.55), radius: 4)
         Circle()
-            .fill(Color(hex: 0xFFF3C4))
+            .fill(Color(hex: 0xFFF4B8))
             .overlay(Circle().stroke(flame, lineWidth: 1.1))
-            .frame(width: line * 1.15, height: line * 1.15)
+            .frame(width: line * 1.12, height: line * 1.12)
             .shadow(color: gold.opacity(0.85), radius: 4)
             .offset(y: -radius)
             .rotationEffect(.degrees(360 * f))

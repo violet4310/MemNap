@@ -213,23 +213,23 @@ struct ThemePalette: Sendable {
         alertBg: Color(hex: 0xFF4757, opacity: 0.16), alertBorder: Color(hex: 0xFF4757, opacity: 0.55), alertFg: Color(hex: 0xFF6B7A)
     )
 
-    // 7) Mythic Guochao Wukong — Obsidian lacquer, molten gold gilt & vermilion flame clouds, regal serif!
+    // 7) Dark Ink-Wash Wukong — Charcoal obsidian sumi-e, silver-ash mist, blood-crimson silk & pure gold halo!
     static let wukong = ThemePalette(
         theme: .wukong, colorScheme: .dark, fontDesign: .serif,
-        cardCornerRadius: 8, cardBorderWidth: 1.2, hardShadowOffset: .zero, dashedInnerBorder: false,
-        previewSwatches: [Color(hex: 0x160B07), Color(hex: 0xE63E22), Color(hex: 0xF5BE3F)],
-        canvasTop: Color(hex: 0x120906), canvasBottom: Color(hex: 0x231109),
-        auraPrimary: Color(hex: 0xFF5A1F), auraSecondary: Color(hex: 0xF5BE3F), auraTertiary: Color(hex: 0xB91C1C),
-        cardFill: Color(hex: 0x1E110B, opacity: 0.90), cardElevatedFill: Color(hex: 0x2A170F, opacity: 0.95), cardHoverFill: Color(hex: 0x361E14, opacity: 0.98),
-        cardBorderTop: Color(hex: 0xF7C954, opacity: 0.68), cardBorderBottom: Color(hex: 0xD14124, opacity: 0.38),
-        cardShadow: Color(hex: 0x050201, opacity: 0.72),
-        textPrimary: Color(hex: 0xFFF4E2), textSecondary: Color(hex: 0xDFBD92), textTertiary: Color(hex: 0xA8845E),
-        accentPrimary: Color(hex: 0xF5B82E), accentSecondary: Color(hex: 0xE63E22), accentGlow: Color(hex: 0xFF5A1F, opacity: 0.52),
+        cardCornerRadius: 9, cardBorderWidth: 1.15, hardShadowOffset: .zero, dashedInnerBorder: false,
+        previewSwatches: [Color(hex: 0x0A0A0D), Color(hex: 0xE6221C), Color(hex: 0xF5C249)],
+        canvasTop: Color(hex: 0x0A0A0D), canvasBottom: Color(hex: 0x151418),
+        auraPrimary: Color(hex: 0xD9201A), auraSecondary: Color(hex: 0x9E9BA3), auraTertiary: Color(hex: 0xF5C249),
+        cardFill: Color(hex: 0x131217, opacity: 0.90), cardElevatedFill: Color(hex: 0x1A181F, opacity: 0.95), cardHoverFill: Color(hex: 0x232029, opacity: 0.98),
+        cardBorderTop: Color(hex: 0xF5C249, opacity: 0.56), cardBorderBottom: Color(hex: 0xE6221C, opacity: 0.36),
+        cardShadow: Color(hex: 0x030305, opacity: 0.78),
+        textPrimary: Color(hex: 0xF6F2EA), textSecondary: Color(hex: 0xC4B8AA), textTertiary: Color(hex: 0x8A837C),
+        accentPrimary: Color(hex: 0xE6221C), accentSecondary: Color(hex: 0xF5C249), accentGlow: Color(hex: 0xE6221C, opacity: 0.52),
         caution: Color(hex: 0xFF9F1C),
-        ringTrack: Color(hex: 0x3B2116), barTrack: Color(hex: 0x341D13),
-        frozenBg: Color(hex: 0xF5B82E, opacity: 0.14), frozenBorder: Color(hex: 0xF5B82E, opacity: 0.52), frozenFg: Color(hex: 0xFDE08D),
-        clamshellBg: Color(hex: 0xE63E22, opacity: 0.16), clamshellBorder: Color(hex: 0xE63E22, opacity: 0.52), clamshellFg: Color(hex: 0xFF8C73),
-        alertBg: Color(hex: 0xFF3B30, opacity: 0.18), alertBorder: Color(hex: 0xFF5A4F, opacity: 0.62), alertFg: Color(hex: 0xFF7A70)
+        ringTrack: Color(hex: 0x25222B), barTrack: Color(hex: 0x221F27),
+        frozenBg: Color(hex: 0xF5C249, opacity: 0.14), frozenBorder: Color(hex: 0xF5C249, opacity: 0.52), frozenFg: Color(hex: 0xFDE08D),
+        clamshellBg: Color(hex: 0xE6221C, opacity: 0.16), clamshellBorder: Color(hex: 0xE6221C, opacity: 0.54), clamshellFg: Color(hex: 0xFF8C7A),
+        alertBg: Color(hex: 0xFF2E1F, opacity: 0.18), alertBorder: Color(hex: 0xFF5447, opacity: 0.62), alertFg: Color(hex: 0xFF7569)
     )
 
     // 8) Yuzu Onsen Pop — Sunny cream-matcha claymorphic jelly pills, honey tangerine & mint bubbles!
@@ -357,11 +357,11 @@ struct ThemedCanvasBackground: View {
                 TerminalScanlineBackdrop()
 
             case .wukong:
-                RadialGradient(colors: [palette.auraPrimary.opacity(0.24), palette.auraTertiary.opacity(0.08), .clear],
-                               center: UnitPoint(x: 0.85, y: 0.10), startRadius: 0, endRadius: 310)
-                RadialGradient(colors: [palette.auraSecondary.opacity(0.18), .clear],
-                               center: UnitPoint(x: 0.14, y: 0.90), startRadius: 0, endRadius: 300)
-                GuochaoCloudBackdrop()
+                RadialGradient(colors: [Color(hex: 0x9E9BA3, opacity: 0.15), Color(hex: 0x4E4C52, opacity: 0.05), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.90), startRadius: 0, endRadius: 280)
+                RadialGradient(colors: [Color(hex: 0xD9201A, opacity: 0.16), .clear],
+                               center: UnitPoint(x: 0.86, y: 0.10), startRadius: 0, endRadius: 250)
+                QumoluInkBackdrop()
 
             case .yuzu:
                 RadialGradient(colors: [palette.auraPrimary.opacity(0.24), .clear],
@@ -520,51 +520,53 @@ private struct TerminalScanlineBackdrop: View {
     }
 }
 
-private struct GuochaoCloudBackdrop: View {
+private struct QumoluInkBackdrop: View {
     var body: some View {
         Canvas { ctx, size in
-            // Traditional Chinese Ruyi scrolling auspicious cloud ribbons (鎏金祥云纹)
-            func drawRuyiCloud(origin: CGPoint, scale s: CGFloat, flip: CGFloat) {
-                var p = Path()
-                // Tail ribbon flowing into twin Ruyi spirals
-                p.move(to: CGPoint(x: origin.x, y: origin.y))
-                p.addCurve(
-                    to: CGPoint(x: origin.x + 48 * s * flip, y: origin.y - 10 * s),
-                    control1: CGPoint(x: origin.x + 18 * s * flip, y: origin.y + 4 * s),
-                    control2: CGPoint(x: origin.x + 30 * s * flip, y: origin.y - 14 * s)
-                )
-                p.addCurve(
-                    to: CGPoint(x: origin.x + 76 * s * flip, y: origin.y - 4 * s),
-                    control1: CGPoint(x: origin.x + 56 * s * flip, y: origin.y - 24 * s),
-                    control2: CGPoint(x: origin.x + 74 * s * flip, y: origin.y - 20 * s)
-                )
-                p.addCurve(
-                    to: CGPoint(x: origin.x + 58 * s * flip, y: origin.y + 6 * s),
-                    control1: CGPoint(x: origin.x + 78 * s * flip, y: origin.y + 6 * s),
-                    control2: CGPoint(x: origin.x + 64 * s * flip, y: origin.y + 10 * s)
-                )
-                p.addCurve(
-                    to: CGPoint(x: origin.x + 98 * s * flip, y: origin.y + 8 * s),
-                    control1: CGPoint(x: origin.x + 68 * s * flip, y: origin.y + 16 * s),
-                    control2: CGPoint(x: origin.x + 94 * s * flip, y: origin.y + 20 * s)
-                )
-                ctx.stroke(p, with: .color(Color(hex: 0xF5BE3F, opacity: 0.22)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+            let w = size.width, h = size.height
+            // Rolling silvery-ash sumi-e ink-wash mist across the lower corner
+            var mist = Path()
+            mist.move(to: CGPoint(x: 0, y: h * 0.92))
+            mist.addCurve(to: CGPoint(x: w, y: h * 0.56),
+                          control1: CGPoint(x: w * 0.35, y: h * 0.86),
+                          control2: CGPoint(x: w * 0.70, y: h * 0.72))
+            mist.addLine(to: CGPoint(x: w, y: h))
+            mist.addLine(to: CGPoint(x: 0, y: h))
+            mist.closeSubpath()
+            ctx.fill(mist, with: .linearGradient(
+                Gradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.015)]),
+                startPoint: CGPoint(x: w, y: h * 0.58),
+                endPoint: CGPoint(x: 0, y: h)
+            ))
 
-                // Soft accompanying crimson-gold cloud mist
-                let mist = CGRect(x: origin.x + (flip > 0 ? 32 : -92) * s, y: origin.y - 18 * s, width: 60 * s, height: 28 * s)
-                ctx.fill(Path(ellipseIn: mist), with: .color(Color(hex: 0xE63E22, opacity: 0.06)))
-            }
-            drawRuyiCloud(origin: CGPoint(x: size.width - 10, y: 38), scale: 1.05, flip: -1)
-            drawRuyiCloud(origin: CGPoint(x: 10, y: size.height - 34), scale: 1.15, flip: 1)
+            // Iconic thin pure-gold celestial halo arc in upper-right corner
+            let halo = CGRect(x: w - 135, y: -42, width: 170, height: 170)
+            ctx.stroke(Path(ellipseIn: halo), with: .color(Color(hex: 0xF5C249, opacity: 0.24)), lineWidth: 1.0)
 
-            // Scattered golden ember sparks
-            let embers: [(CGFloat, CGFloat, CGFloat)] = [
-                (0.18, 0.16, 1.8), (0.76, 0.24, 1.4), (0.88, 0.42, 2.0),
-                (0.12, 0.62, 1.5), (0.64, 0.84, 1.9), (0.34, 0.90, 1.3)
+            // Slashing calligraphy blood-crimson silk brushstroke sweeping upper-right
+            var slash = Path()
+            slash.move(to: CGPoint(x: w * 0.54, y: 42))
+            slash.addCurve(to: CGPoint(x: w + 8, y: 6),
+                           control1: CGPoint(x: w * 0.72, y: 36),
+                           control2: CGPoint(x: w * 0.88, y: 20))
+            slash.addLine(to: CGPoint(x: w + 8, y: 17))
+            slash.addCurve(to: CGPoint(x: w * 0.54, y: 42),
+                           control1: CGPoint(x: w * 0.88, y: 29),
+                           control2: CGPoint(x: w * 0.72, y: 40))
+            slash.closeSubpath()
+            ctx.fill(slash, with: .linearGradient(
+                Gradient(colors: [Color(hex: 0xE6221C, opacity: 0.05), Color(hex: 0xE6221C, opacity: 0.30)]),
+                startPoint: CGPoint(x: w * 0.54, y: 42),
+                endPoint: CGPoint(x: w, y: 10)
+            ))
+
+            // Fine floating golden ember flecks
+            let sparks: [(CGFloat, CGFloat, CGFloat)] = [
+                (0.14, 0.18, 1.5), (0.78, 0.24, 1.4), (0.86, 0.44, 1.8), (0.20, 0.84, 1.4), (0.68, 0.88, 1.6)
             ]
-            for (rx, ry, rad) in embers {
-                let c = CGRect(x: size.width * rx - rad, y: size.height * ry - rad, width: rad * 2, height: rad * 2)
-                ctx.fill(Path(ellipseIn: c), with: .color(Color(hex: 0xFFD166, opacity: 0.30)))
+            for (rx, ry, rad) in sparks {
+                let c = CGRect(x: w * rx - rad, y: h * ry - rad, width: rad * 2, height: rad * 2)
+                ctx.fill(Path(ellipseIn: c), with: .color(Color(hex: 0xFDE08D, opacity: 0.28)))
             }
         }
     }

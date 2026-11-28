@@ -61,7 +61,7 @@ public enum AppTheme: String, Codable, CaseIterable, Sendable {
         case .sakura: return "日系网点漫格 · 赛璐珞狐巫女"
         case .sketch: return "暖纸方格手账 · 绘本围巾柴犬"
         case .terminal: return "黑底荧光绿 CRT · ASCII 迷你电脑"
-        case .wukong: return "黑金赤焰国潮 · 意气风发齐天大圣"
+        case .wukong: return "玄墨红金水墨 · 三段变身齐天大圣"
         case .yuzu: return "奶油柚子温泉 · 佛系顶橘卡皮巴拉"
         case .tarot: return "午夜皇家星盘 · 占星新月猫头鹰"
         }
@@ -115,7 +115,7 @@ public enum PetPersona: String, Codable, CaseIterable, Sendable {
         case .mangaKitsune: return "日系动漫 · 赛璐珞樱簪狐娘"
         case .sketchShiba: return "温暖绘本 · 格子围巾咖啡柴"
         case .retroCRT: return "极客终端 · 绿屏 ASCII 小电脑"
-        case .monkeyKing: return "玄幻国漫 · 紫金冠红披风战神大圣"
+        case .monkeyKing: return "暗黑水墨 · 隐雾/金环/破魔三形态"
         case .capybara: return "治愈萌宠 · 顶柚子温泉水豚"
         case .astralOwl: return "午夜星穹 · 魔法帽新月猫头鹰"
         }

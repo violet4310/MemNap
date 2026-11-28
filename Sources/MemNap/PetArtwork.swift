@@ -8,7 +8,7 @@ import SwiftUI
 /// 4) `.mangaKitsune` — Japanese Cel-Shaded Anime Kitsune Miko (pairs with `.sakura`)
 /// 5) `.sketchShiba`  — Warm Storybook Shiba Inu with Plaid Scarf & Coffee Mug (pairs with `.sketch`)
 /// 6) `.retroCRT`     — 1984 Mini Retro CRT Computer with Green Phosphor ASCII Face (pairs with `.terminal`)
-/// 7) `.monkeyKing`   — Mythic Guochao Sun Wukong on Somersault Cloud with Twin Plumes & Jingu Bang (pairs with `.wukong`)
+/// 7) `.monkeyKing`   — Dark Ink-Wash 3-Form Sun Wukong: Shadow Mist (sleep) / Golden Halo (active) / Battle Close-Up (stressed) (pairs with `.wukong`)
 /// 8) `.capybara`     — Zen Onsen Capybara in Steaming Hinoki Tub with Yuzu Orange on Head (pairs with `.yuzu`)
 /// 9) `.astralOwl`    — Midnight Art Deco Astrologer Owl on Golden Crescent Moon (pairs with `.tarot`)
 /// ZERO TimelineViews, ZERO background timers, ZERO shared character templates!
@@ -54,13 +54,13 @@ struct PetCharacterArt: View {
                     .offset(x: -36, y: -36)
             }
 
-            // Static theme-matched sleep badge (top-right, 0% CPU)
-            if sleeping && !isDragging {
+            // Static theme-matched sleep badge (top-right, 0% CPU; suppressed on Wukong's awakened battle form)
+            if sleeping && !isDragging && !(persona == .monkeyKing && stressed) {
                 sleepZzzBadge
                     .offset(x: 35, y: -36)
             }
 
-            // Classic sweatdrop when RAM pressure is elevated (skipped on Sun Wukong, who gets blazing golden battle flames instead!)
+            // Classic sweatdrop when RAM pressure is elevated (skipped on Sun Wukong, who transforms into Form 3 battle close-up instead!)
             if stressed && !sleeping && persona != .monkeyKing {
                 mangaSweatDrop
                     .offset(x: 27, y: -15)
@@ -77,7 +77,7 @@ struct PetCharacterArt: View {
         case .mangaKitsune: return Color(hex: 0xE6496C)
         case .sketchShiba: return Color(hex: 0xB8622E)
         case .retroCRT: return Color(hex: 0x39FF88)
-        case .monkeyKing: return Color(hex: 0xF5B82E)
+        case .monkeyKing: return stressed ? Color(hex: 0xFFB830) : Color(hex: 0xE6221C)
         case .capybara: return Color(hex: 0xD98B26)
         case .astralOwl: return Color(hex: 0xE8C374)
         }
@@ -776,557 +776,680 @@ struct PetCharacterArt: View {
         .shadow(color: green.opacity(dark ? 0.30 : 0.14), radius: dark ? 8 : 3, y: 2)
     }
 
-    // MARK: - 7. Gallant Mythic Guoman Sun Wukong — 意气风发齐天大圣 (.monkeyKing)
+    // MARK: - 7. Dark Ink-Wash 3-Form Sun Wukong — 暗黑水墨三段变身齐天大圣 (.monkeyKing)
+
+    private enum WukongForm {
+        case shadowMist    // 休眠：玄墨隐雾 · 黑影蛰伏
+        case exorcistRing  // 日常：红眼金环 · 暗夜大圣
+        case battleCloseup // 紧张：横棍破魔 · 紧箍金雷特写
+    }
+
+    private var wukongForm: WukongForm {
+        if stressed { return .battleCloseup }
+        if sleeping && !isDragging { return .shadowMist }
+        return .exorcistRing
+    }
 
     private var guochaoMonkeyKing: some View {
-        // High-contrast dark-mythic guoman warrior illustration (Qumolu / Wukong aesthetic):
-        // Tall heroic anime proportions, chiseled jawline, razor-sharp fiery golden eyes, wild wind-swept hair,
-        // sweeping pheasant plumes, tattered billowing crimson war cloak, black-gold scale armor,
-        // and gleaming Ruyi Jingu Bang casually slung across his broad shoulder!
-        Canvas { ctx, size in
-            let w = size.width   // 92
-            let h = size.height  // 96
-            let sx = w / 92.0
-            let sy = h / 96.0
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
-
-            let ink = Color(hex: 0x120806)
-            let goldBright = Color(hex: 0xFFF0A6)
-            let goldMid = Color(hex: 0xF2B129)
-            let goldDark = Color(hex: 0x9E5E10)
-            let crimsonBright = Color(hex: 0xF53B24)
-            let crimsonMid = Color(hex: 0xB81812)
-            let crimsonDark = Color(hex: 0x5C0908)
-            let armorDark = Color(hex: 0x1F1512)
-            let armorMid = Color(hex: 0x3B2820)
-            let hairDark = Color(hex: 0x26140D)
-            let hairMid = Color(hex: 0x592D16)
-            let hairHighlight = Color(hex: 0xB86A2E)
-            let skinLight = Color(hex: 0xFAE0C6)
-            let skinShadow = Color(hex: 0xD69D76)
-
-            // 1) Back mythic golden-crimson battle halo & drifting golden embers
-            let haloRect = CGRect(x: 20 * sx, y: 12 * sy, width: 52 * sx, height: 52 * sy)
-            ctx.fill(
-                Path(ellipseIn: haloRect),
-                with: .radialGradient(
-                    Gradient(colors: [
-                        (stressed ? crimsonBright : goldMid).opacity(dark ? 0.24 : 0.16),
-                        crimsonBright.opacity(0.06),
-                        .clear
-                    ]),
-                    center: pt(46, 36),
-                    startRadius: 2,
-                    endRadius: 34 * sx
-                )
-            )
-            var haloArc = Path()
-            haloArc.addArc(center: pt(46, 35), radius: 24 * sx, startAngle: .degrees(-150), endAngle: .degrees(30), clockwise: false)
-            ctx.stroke(haloArc, with: .color(goldBright.opacity(stressed ? 0.72 : 0.44)), lineWidth: 1.1)
-
-            // 2) Billowing wind-swept tattered Crimson War Cloak (猎猎飞扬的猩红战袍)
-            var backCape = Path()
-            backCape.move(to: pt(39, 39))
-            backCape.addCurve(to: pt(9, 54), control1: pt(26, 40), control2: pt(15, 45))
-            backCape.addQuadCurve(to: pt(16, 61), control: pt(10, 58))
-            backCape.addQuadCurve(to: pt(5, 73), control: pt(9, 66))
-            backCape.addQuadCurve(to: pt(23, 76), control: pt(13, 77))
-            backCape.addQuadCurve(to: pt(16, 83), control: pt(20, 81))
-            backCape.addCurve(to: pt(46, 78), control1: pt(27, 84), control2: pt(39, 82))
-            backCape.addCurve(to: pt(65, 73), control1: pt(54, 78), control2: pt(61, 77))
-            backCape.addCurve(to: pt(56, 41), control1: pt(64, 59), control2: pt(62, 46))
-            backCape.closeSubpath()
-            ctx.fill(
-                backCape,
-                with: .linearGradient(
-                    Gradient(colors: [crimsonBright, crimsonMid, crimsonDark]),
-                    startPoint: pt(48, 39),
-                    endPoint: pt(10, 82)
-                )
-            )
-            // Dramatic cape shadow folds
-            var capeFold = Path()
-            capeFold.move(to: pt(38, 43))
-            capeFold.addQuadCurve(to: pt(12, 71), control: pt(24, 55))
-            capeFold.addQuadCurve(to: pt(28, 72), control: pt(20, 72))
-            capeFold.addQuadCurve(to: pt(41, 47), control: pt(34, 57))
-            capeFold.closeSubpath()
-            ctx.fill(capeFold, with: .color(crimsonDark.opacity(0.65)))
-            ctx.stroke(backCape, with: .color(ink), lineWidth: 1.35)
-            // Golden flame rim along top wind-edge of cloak
-            var capeRim = Path()
-            capeRim.move(to: pt(38, 40))
-            capeRim.addCurve(to: pt(10, 54), control1: pt(26, 41), control2: pt(16, 46))
-            ctx.stroke(capeRim, with: .color(goldBright.opacity(0.62)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
-
-            // 3) Massive Ruyi Jingu Bang (如意金箍棒) slung diagonally across his shoulder (behind neck/head, gripped by right hand)
-            ctx.drawLayer { layer in
-                layer.translateBy(x: 47 * sx, y: 40 * sy)
-                layer.rotate(by: .degrees(-27))
-                let staffRect = CGRect(x: -44 * sx, y: -2.6 * sy, width: 88 * sx, height: 5.2 * sy)
-                let staffPath = Path(roundedRect: staffRect, cornerRadius: 2.4 * sx)
-                layer.fill(
-                    staffPath,
-                    with: .linearGradient(
-                        Gradient(colors: [Color(hex: 0xFF5A36), crimsonMid, crimsonDark]),
-                        startPoint: CGPoint(x: 0, y: -3 * sy),
-                        endPoint: CGPoint(x: 0, y: 3 * sy)
-                    )
-                )
-                layer.stroke(staffPath, with: .color(ink), lineWidth: 1.15)
-                // Ornate gilded ends (两头镶金)
-                for endX in [-45.0, 29.0] {
-                    let capRect = CGRect(x: endX * sx, y: -3.4 * sy, width: 16 * sx, height: 6.8 * sy)
-                    let capPath = Path(roundedRect: capRect, cornerRadius: 1.8 * sx)
-                    layer.fill(
-                        capPath,
-                        with: .linearGradient(
-                            Gradient(colors: [goldBright, goldMid, goldDark]),
-                            startPoint: CGPoint(x: 0, y: -3.5 * sy),
-                            endPoint: CGPoint(x: 0, y: 3.5 * sy)
-                        )
-                    )
-                    layer.stroke(capPath, with: .color(ink), lineWidth: 1.05)
-                }
-                // Engraved gold runic collars along shaft
-                for rx in [-27.0, 25.0] {
-                    let band = CGRect(x: rx * sx, y: -2.7 * sy, width: 2.2 * sx, height: 5.4 * sy)
-                    layer.fill(Path(band), with: .color(goldBright))
-                }
-                // Subtle glowing aura streak along top edge of staff
-                var gleam = Path()
-                gleam.move(to: CGPoint(x: -40 * sx, y: -1.4 * sy))
-                gleam.addLine(to: CGPoint(x: 40 * sx, y: -1.4 * sy))
-                layer.stroke(gleam, with: .color(goldBright.opacity(0.45)), lineWidth: 0.7)
-            }
-
-            // 4) Iconic Razor-Long Wind-Swept Twin Pheasant Plumes (凤翅紫金冠 · 猎猎双雉鸡翎)
-            func drawPlume(start: CGPoint, c1: CGPoint, c2: CGPoint, tip: CGPoint) {
-                var p = Path()
-                p.move(to: start)
-                p.addCurve(to: tip, control1: c1, control2: c2)
-                ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 3.6, lineCap: .round))
-                ctx.stroke(
-                    p,
-                    with: .linearGradient(
-                        Gradient(colors: [goldBright, crimsonBright, goldMid, goldBright]),
-                        startPoint: start,
-                        endPoint: tip
-                    ),
-                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round)
-                )
-                ctx.stroke(p, with: .color(ink.opacity(0.75)), style: StrokeStyle(lineWidth: 1.7, lineCap: .butt, dash: [1.8, 3.6]))
-            }
-            // Swept fiercely back and high in the wind (never obscuring badges!)
-            drawPlume(start: pt(41, 17), c1: pt(33, 5), c2: pt(17, 3), tip: pt(6, 15))
-            drawPlume(start: pt(48, 17), c1: pt(58, 4), c2: pt(74, 4), tip: pt(85, 16))
-
-            // 5) Dynamic Agile Armored Legs & Cloud Boots (挺拔凌空站姿 · 藕丝步云履)
-            var leftLeg = Path()
-            leftLeg.move(to: pt(40, 62))
-            leftLeg.addLine(to: pt(34, 78))
-            leftLeg.addLine(to: pt(41, 80))
-            leftLeg.addLine(to: pt(46, 65))
-            leftLeg.closeSubpath()
-            ctx.fill(leftLeg, with: .linearGradient(Gradient(colors: [armorMid, armorDark]), startPoint: pt(40, 62), endPoint: pt(34, 80)))
-            ctx.stroke(leftLeg, with: .color(ink), lineWidth: 1.2)
-
-            var rightLeg = Path()
-            rightLeg.move(to: pt(49, 62))
-            rightLeg.addLine(to: pt(57, 79))
-            rightLeg.addLine(to: pt(50, 81))
-            rightLeg.addLine(to: pt(46, 65))
-            rightLeg.closeSubpath()
-            ctx.fill(rightLeg, with: .linearGradient(Gradient(colors: [armorMid, armorDark]), startPoint: pt(49, 62), endPoint: pt(56, 80)))
-            ctx.stroke(rightLeg, with: .color(ink), lineWidth: 1.2)
-
-            // Gilded shin greaves & cloud-boot trims
-            for (x1, y1, x2, y2) in [(36.0, 74.0, 41.5, 75.5), (50.5, 75.5, 56.5, 74.0)] {
-                var greave = Path()
-                greave.move(to: pt(x1, y1))
-                greave.addLine(to: pt(x2, y2))
-                ctx.stroke(greave, with: .color(goldMid), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-            }
-
-            // 6) Broad Armored Warrior Torso — Black-Gold Scale Armor (锁子黄金甲) & Fluttering Crimson Sash
-            var torso = Path()
-            torso.move(to: pt(36, 40))
-            torso.addLine(to: pt(56, 40))
-            torso.addLine(to: pt(52, 61))
-            torso.addLine(to: pt(40, 61))
-            torso.closeSubpath()
-            ctx.fill(
-                torso,
-                with: .linearGradient(
-                    Gradient(colors: [armorMid, armorDark]),
-                    startPoint: pt(46, 40),
-                    endPoint: pt(46, 62)
-                )
-            )
-            ctx.stroke(torso, with: .color(ink), lineWidth: 1.3)
-
-            // Sculpted Golden Breastplate V-Cuirass (黄金护心镜 + 胸甲)
-            var cuirass = Path()
-            cuirass.move(to: pt(38, 41))
-            cuirass.addLine(to: pt(54, 41))
-            cuirass.addLine(to: pt(51, 53))
-            cuirass.addLine(to: pt(46, 56))
-            cuirass.addLine(to: pt(41, 53))
-            cuirass.closeSubpath()
-            ctx.fill(
-                cuirass,
-                with: .linearGradient(
-                    Gradient(colors: [goldBright, goldMid, goldDark]),
-                    startPoint: pt(44, 40),
-                    endPoint: pt(48, 56)
-                )
-            )
-            ctx.stroke(cuirass, with: .color(ink), lineWidth: 1.1)
-            // Central crimson battle gem / chest mirror
-            let mirror = CGRect(x: 43.2 * sx, y: 45.2 * sy, width: 5.6 * sx, height: 5.6 * sy)
-            ctx.fill(Path(ellipseIn: mirror), with: .radialGradient(Gradient(colors: [Color(hex: 0xFF7B54), crimsonMid]), center: pt(45.5, 47.5), startRadius: 0.5, endRadius: 3.2))
-            ctx.stroke(Path(ellipseIn: mirror), with: .color(goldBright), lineWidth: 0.9)
-
-            // Armored crimson waist sash + fluttering war skirt tasset
-            var sash = Path()
-            sash.move(to: pt(39, 58))
-            sash.addLine(to: pt(53, 58))
-            sash.addLine(to: pt(54, 63))
-            sash.addLine(to: pt(38, 63))
-            sash.closeSubpath()
-            ctx.fill(sash, with: .linearGradient(Gradient(colors: [crimsonBright, crimsonMid]), startPoint: pt(39, 58), endPoint: pt(54, 63)))
-            ctx.stroke(sash, with: .color(ink), lineWidth: 1.0)
-            // Gold belt clasp + hanging gold-trimmed battle tasset
-            var tasset = Path()
-            tasset.move(to: pt(42, 62))
-            tasset.addLine(to: pt(50, 62))
-            tasset.addLine(to: pt(48, 72))
-            tasset.addLine(to: pt(46, 74))
-            tasset.addLine(to: pt(43, 72))
-            tasset.closeSubpath()
-            ctx.fill(tasset, with: .linearGradient(Gradient(colors: [crimsonMid, crimsonDark]), startPoint: pt(46, 62), endPoint: pt(46, 74)))
-            ctx.stroke(tasset, with: .color(goldMid), lineWidth: 1.0)
-            // Belt buckle
-            let buckle = CGRect(x: 43.5 * sx, y: 58.3 * sy, width: 5 * sx, height: 4.4 * sy)
-            ctx.fill(Path(roundedRect: buckle, cornerRadius: 1), with: .color(goldBright))
-            ctx.stroke(Path(roundedRect: buckle, cornerRadius: 1), with: .color(ink), lineWidth: 0.8)
-
-            // Sharp Beast-Head Golden Shoulder Pauldrons (兽面黄金肩吞)
-            var leftPauldron = Path()
-            leftPauldron.move(to: pt(38, 39))
-            leftPauldron.addQuadCurve(to: pt(28, 45), control: pt(31, 39))
-            leftPauldron.addLine(to: pt(33, 50))
-            leftPauldron.addLine(to: pt(40, 46))
-            leftPauldron.closeSubpath()
-            ctx.fill(leftPauldron, with: .linearGradient(Gradient(colors: [goldBright, goldMid, goldDark]), startPoint: pt(32, 39), endPoint: pt(35, 50)))
-            ctx.stroke(leftPauldron, with: .color(ink), lineWidth: 1.15)
-
-            var rightPauldron = Path()
-            rightPauldron.move(to: pt(54, 39))
-            rightPauldron.addQuadCurve(to: pt(64, 45), control: pt(61, 39))
-            rightPauldron.addLine(to: pt(59, 50))
-            rightPauldron.addLine(to: pt(52, 46))
-            rightPauldron.closeSubpath()
-            ctx.fill(rightPauldron, with: .linearGradient(Gradient(colors: [goldBright, goldMid, goldDark]), startPoint: pt(59, 39), endPoint: pt(56, 50)))
-            ctx.stroke(rightPauldron, with: .color(ink), lineWidth: 1.15)
-
-            // Heroic Arms: Left arm akimbo on waist, Right arm raised casually gripping Jingu Bang on shoulder!
-            var leftArm = Path()
-            leftArm.move(to: pt(35, 47))
-            leftArm.addLine(to: pt(29, 55))
-            leftArm.addLine(to: pt(38, 60))
-            ctx.stroke(leftArm, with: .color(ink), style: StrokeStyle(lineWidth: 6.2, lineCap: .round, lineJoin: .round))
-            ctx.stroke(leftArm, with: .color(armorMid), style: StrokeStyle(lineWidth: 3.8, lineCap: .round, lineJoin: .round))
-            // Gold bracer on left wrist
-            var leftBracer = Path()
-            leftBracer.move(to: pt(33, 57.5))
-            leftBracer.addLine(to: pt(38, 60))
-            ctx.stroke(leftBracer, with: .color(goldMid), style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
-
-            var rightArm = Path()
-            rightArm.move(to: pt(57, 46))
-            rightArm.addLine(to: pt(65, 42))
-            rightArm.addLine(to: pt(62, 33))
-            ctx.stroke(rightArm, with: .color(ink), style: StrokeStyle(lineWidth: 6.2, lineCap: .round, lineJoin: .round))
-            ctx.stroke(rightArm, with: .color(armorMid), style: StrokeStyle(lineWidth: 3.8, lineCap: .round, lineJoin: .round))
-            // Armored gauntlet gripping the staff
-            let handRect = CGRect(x: 59 * sx, y: 29.5 * sy, width: 6.2 * sx, height: 5.8 * sy)
-            ctx.fill(Path(ellipseIn: handRect), with: .linearGradient(Gradient(colors: [goldBright, goldDark]), startPoint: pt(60, 30), endPoint: pt(64, 35)))
-            ctx.stroke(Path(ellipseIn: handRect), with: .color(ink), lineWidth: 1.0)
-
-            // Fluttering Crimson Neck Scarf (领口赤绸)
-            var scarf = Path()
-            scarf.move(to: pt(37, 38))
-            scarf.addQuadCurve(to: pt(55, 38), control: pt(46, 43))
-            scarf.addLine(to: pt(53, 42))
-            scarf.addQuadCurve(to: pt(39, 42), control: pt(46, 46))
-            scarf.closeSubpath()
-            ctx.fill(scarf, with: .linearGradient(Gradient(colors: [crimsonBright, crimsonMid]), startPoint: pt(46, 38), endPoint: pt(46, 45)))
-            ctx.stroke(scarf, with: .color(ink), lineWidth: 1.1)
-
-            // 7) Handsome Chiseled Guoman Hero Head (俊朗少年英雄面庞 · 绝非萌系圆头!)
-            // Wild wind-swept hair volume behind face
-            var backHair = Path()
-            backHair.move(to: pt(36, 20))
-            backHair.addLine(to: pt(26, 26))
-            backHair.addLine(to: pt(31, 29))
-            backHair.addLine(to: pt(24, 36))
-            backHair.addLine(to: pt(34, 37))
-            backHair.addLine(to: pt(57, 37))
-            backHair.addLine(to: pt(64, 31))
-            backHair.addLine(to: pt(58, 28))
-            backHair.addLine(to: pt(62, 22))
-            backHair.addLine(to: pt(53, 20))
-            backHair.closeSubpath()
-            ctx.fill(
-                backHair,
-                with: .linearGradient(
-                    Gradient(colors: [hairHighlight, hairMid, hairDark]),
-                    startPoint: pt(46, 18),
-                    endPoint: pt(32, 38)
-                )
-            )
-            ctx.stroke(backHair, with: .color(ink), lineWidth: 1.25)
-
-            // Neck
-            let neck = CGRect(x: 42.5 * sx, y: 36 * sy, width: 7 * sx, height: 6 * sy)
-            ctx.fill(Path(neck), with: .color(skinShadow))
-
-            // Sleek chiseled 3/4 heroic jawline (刀削斧凿的修长脸型)
-            var face = Path()
-            face.move(to: pt(36.5, 22))
-            face.addLine(to: pt(55.5, 22))
-            face.addLine(to: pt(55.2, 31.5))
-            face.addQuadCurve(to: pt(46.5, 39.2), control: pt(53.5, 36.8))
-            face.addQuadCurve(to: pt(36.8, 31.5), control: pt(38.5, 36.8))
-            face.closeSubpath()
-            ctx.fill(
-                face,
-                with: .linearGradient(
-                    Gradient(colors: [skinLight, Color(hex: 0xF2C9A4), skinShadow]),
-                    startPoint: pt(50, 23),
-                    endPoint: pt(37, 38)
-                )
-            )
-            // Subtle sculptural cheek shadow along left jaw
-            var jawShadow = Path()
-            jawShadow.move(to: pt(36.8, 24))
-            jawShadow.addLine(to: pt(40.5, 24))
-            jawShadow.addLine(to: pt(40.2, 33))
-            jawShadow.addQuadCurve(to: pt(46.5, 38.8), control: pt(41.5, 36.5))
-            jawShadow.addQuadCurve(to: pt(36.8, 31.5), control: pt(38.5, 36.8))
-            jawShadow.closeSubpath()
-            ctx.fill(jawShadow, with: .color(skinShadow.opacity(0.42)))
-            ctx.stroke(face, with: .color(ink), lineWidth: 1.2)
-
-            // Wild spiky wind-swept front bangs (framing his brow cleanly so blazing golden eyes pop!)
-            var bangs = Path()
-            bangs.move(to: pt(34.5, 22))
-            bangs.addCurve(to: pt(46, 15.5), control1: pt(37, 16.5), control2: pt(42, 15))
-            bangs.addCurve(to: pt(57.5, 22), control1: pt(51, 15), control2: pt(55.5, 17))
-            bangs.addLine(to: pt(55.6, 26.8))
-            bangs.addLine(to: pt(52.5, 23.2))
-            bangs.addLine(to: pt(49.5, 25.6))
-            bangs.addLine(to: pt(46.5, 22.4))
-            bangs.addLine(to: pt(42.5, 25.8))
-            bangs.addLine(to: pt(39.8, 23.0))
-            bangs.addLine(to: pt(36.2, 26.8))
-            bangs.closeSubpath()
-            ctx.fill(
-                bangs,
-                with: .linearGradient(
-                    Gradient(colors: [hairHighlight, hairMid, hairDark]),
-                    startPoint: pt(46, 15),
-                    endPoint: pt(46, 26.5)
-                )
-            )
-            ctx.stroke(bangs, with: .color(ink), lineWidth: 1.15)
-
-            // Iconic subtle vermilion hero eye-corner war paint (朱砂剑目眼尾勾红)
-            var leftPaint = Path()
-            leftPaint.move(to: pt(37.5, 28.5))
-            leftPaint.addLine(to: pt(41.2, 29.5))
-            leftPaint.addLine(to: pt(38.0, 30.8))
-            leftPaint.closeSubpath()
-            ctx.fill(leftPaint, with: .color(crimsonBright.opacity(0.85)))
-            var rightPaint = Path()
-            rightPaint.move(to: pt(54.8, 28.5))
-            rightPaint.addLine(to: pt(51.0, 29.5))
-            rightPaint.addLine(to: pt(54.2, 30.8))
-            rightPaint.closeSubpath()
-            ctx.fill(rightPaint, with: .color(crimsonBright.opacity(0.85)))
-
-            // 8) Fierce Handsome Expressions (狭长火眼金睛 · 意气风发!)
-            if isDragging {
-                var lEye = Path()
-                lEye.move(to: pt(39, 27.5)); lEye.addLine(to: pt(43, 29.5)); lEye.addLine(to: pt(39, 31.5))
-                var rEye = Path()
-                rEye.move(to: pt(53, 27.5)); rEye.addLine(to: pt(49, 29.5)); rEye.addLine(to: pt(53, 31.5))
-                ctx.stroke(lEye, with: .color(ink), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                ctx.stroke(rEye, with: .color(ink), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-            } else if sleeping {
-                // Cool, composed closed-eye meditation (闭目养神仍自带霸气!)
-                var lLid = Path()
-                lLid.move(to: pt(38.5, 29.2))
-                lLid.addQuadCurve(to: pt(43.8, 30.0), control: pt(41.2, 31.4))
-                var rLid = Path()
-                rLid.move(to: pt(48.6, 30.0))
-                rLid.addQuadCurve(to: pt(53.8, 29.2), control: pt(51.2, 31.4))
-                ctx.stroke(lLid, with: .color(ink), style: StrokeStyle(lineWidth: 1.65, lineCap: .round))
-                ctx.stroke(rLid, with: .color(ink), style: StrokeStyle(lineWidth: 1.65, lineCap: .round))
-                // Calm sharp warrior brows
-                var lb = Path(); lb.move(to: pt(38.2, 26.8)); lb.addLine(to: pt(44.2, 27.8))
-                var rb = Path(); rb.move(to: pt(54.0, 26.8)); rb.addLine(to: pt(48.2, 27.8))
-                ctx.stroke(lb, with: .color(ink), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                ctx.stroke(rb, with: .color(ink), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-            } else {
-                // Narrow, razor-sharp blazing golden Phoenix Eyes (凌厉剑目 · 火眼金睛!)
-                func drawHeroEye(cx: CGFloat, cy: CGFloat, flip: CGFloat) {
-                    var eyeShape = Path()
-                    eyeShape.move(to: pt(cx - 3.3 * flip, cy - 0.8))
-                    eyeShape.addQuadCurve(to: pt(cx + 3.0 * flip, cy + 0.6), control: pt(cx + 0.2 * flip, cy - 2.3))
-                    eyeShape.addQuadCurve(to: pt(cx - 3.3 * flip, cy - 0.8), control: pt(cx - 0.4 * flip, cy + 2.2))
-                    eyeShape.closeSubpath()
-                    ctx.fill(eyeShape, with: .color(Color(hex: 0xFFFDF2)))
-                    // Blazing molten gold iris (extra luminous so fiery golden eyes shine at 1x desktop scale!)
-                    let irisRect = CGRect(x: (cx - 1.9) * sx, y: (cy - 1.65) * sy, width: 3.8 * sx, height: 3.5 * sy)
-                    ctx.fill(
-                        Path(ellipseIn: irisRect),
-                        with: .radialGradient(
-                            Gradient(colors: [Color(hex: 0xFFFBD0), goldBright, stressed ? crimsonBright : Color(hex: 0xFF9500)]),
-                            center: pt(cx, cy),
-                            startRadius: 0.2,
-                            endRadius: 2.2 * sx
-                        )
-                    )
-                    // Sharp dark pupil + white spark
-                    let pupil = CGRect(x: (cx - 0.6) * sx, y: (cy - 0.6) * sy, width: 1.2 * sx, height: 1.2 * sy)
-                    ctx.fill(Path(ellipseIn: pupil), with: .color(ink))
-                    let spark = CGRect(x: (cx - 1.05) * sx, y: (cy - 1.1) * sy, width: 0.95 * sx, height: 0.95 * sy)
-                    ctx.fill(Path(ellipseIn: spark), with: .color(.white))
-                    // Sharp upper eyeliner stroke
-                    var lash = Path()
-                    lash.move(to: pt(cx - 3.6 * flip, cy - 1.0))
-                    lash.addQuadCurve(to: pt(cx + 3.1 * flip, cy + 0.5), control: pt(cx + 0.3 * flip, cy - 2.3))
-                    ctx.stroke(lash, with: .color(ink), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
-                }
-                drawHeroEye(cx: 41.3, cy: 29.8, flip: 1)
-                drawHeroEye(cx: 51.1, cy: 29.8, flip: -1)
-
-                // Fierce confident sword eyebrows (剑眉斜挑!)
-                var lb = Path()
-                lb.move(to: pt(37.6, 26.1))
-                lb.addLine(to: pt(44.2, 27.6))
-                var rb = Path()
-                rb.move(to: pt(54.8, 26.1))
-                rb.addLine(to: pt(48.2, 27.6))
-                ctx.stroke(lb, with: .color(ink), style: StrokeStyle(lineWidth: 1.55, lineCap: .round))
-                ctx.stroke(rb, with: .color(ink), style: StrokeStyle(lineWidth: 1.55, lineCap: .round))
-
-                // Blazing golden eye-flame aura trails when stressed (zero cute sweatdrops on the Monkey King!)
-                if stressed {
-                    var flameL = Path()
-                    flameL.move(to: pt(37.4, 29.2)); flameL.addQuadCurve(to: pt(30.5, 24.5), control: pt(34.5, 28.6))
-                    var flameR = Path()
-                    flameR.move(to: pt(55.0, 29.2)); flameR.addQuadCurve(to: pt(61.8, 24.5), control: pt(57.8, 28.6))
-                    ctx.stroke(flameL, with: .color(goldBright), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                    ctx.stroke(flameR, with: .color(goldBright), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                }
-            }
-
-            // Crisp nose bridge hint + Confident Gallant Half-Smirk (傲气微扬嘴角)
-            var nose = Path()
-            nose.move(to: pt(46.2, 31.2))
-            nose.addLine(to: pt(46.6, 33.1))
-            ctx.stroke(nose, with: .color(skinShadow.opacity(0.95)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
-
-            var smirk = Path()
-            if stressed {
-                smirk.move(to: pt(43.5, 35.6))
-                smirk.addQuadCurve(to: pt(49.5, 35.4), control: pt(46.5, 34.4))
-            } else {
-                smirk.move(to: pt(43.2, 35.5))
-                smirk.addQuadCurve(to: pt(50.2, 34.2), control: pt(47.2, 36.2))
-            }
-            ctx.stroke(smirk, with: .color(ink), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
-
-            // 9) Sleek Golden Headband (紧箍儿) + Angular Phoenix-Wing Battle Crown (凤翅紫金冠)
-            var headband = Path()
-            headband.move(to: pt(35.8, 22.8))
-            headband.addQuadCurve(to: pt(56.4, 22.8), control: pt(46.1, 19.6))
-            ctx.stroke(headband, with: .color(ink), style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
-            ctx.stroke(
-                headband,
-                with: .linearGradient(Gradient(colors: [goldDark, goldBright, goldMid, goldBright, goldDark]), startPoint: pt(36, 22), endPoint: pt(56, 22)),
-                style: StrokeStyle(lineWidth: 2.3, lineCap: .round)
-            )
-            // Twin golden spiral scroll locks at center brow
-            for cx in [44.5, 47.7] {
-                let spiral = CGRect(x: (cx - 1.5) * sx, y: 19.8 * sy, width: 3.0 * sx, height: 3.0 * sy)
-                ctx.fill(Path(ellipseIn: spiral), with: .color(goldBright))
-                ctx.stroke(Path(ellipseIn: spiral), with: .color(ink), lineWidth: 0.7)
-            }
-
-            // Razor-sharp Phoenix-Wing Crown rising cleanly above the headband
-            var crown = Path()
-            crown.move(to: pt(38.5, 20.6))
-            crown.addLine(to: pt(34.5, 13.8))
-            crown.addLine(to: pt(41.8, 17.5))
-            crown.addLine(to: pt(46.1, 10.2))
-            crown.addLine(to: pt(50.4, 17.5))
-            crown.addLine(to: pt(57.7, 13.8))
-            crown.addLine(to: pt(53.7, 20.6))
-            crown.closeSubpath()
-            ctx.fill(
-                crown,
-                with: .linearGradient(
-                    Gradient(colors: [goldBright, goldMid, Color(hex: 0x7A2848)]),
-                    startPoint: pt(46, 10),
-                    endPoint: pt(46, 21)
-                )
-            )
-            ctx.stroke(crown, with: .color(ink), lineWidth: 1.15)
-            // Crown ruby centerpiece
-            var gem = Path()
-            gem.move(to: pt(46.1, 14.5))
-            gem.addLine(to: pt(48.0, 17.2))
-            gem.addLine(to: pt(46.1, 19.6))
-            gem.addLine(to: pt(44.2, 17.2))
-            gem.closeSubpath()
-            ctx.fill(gem, with: .color(crimsonBright))
-            ctx.stroke(gem, with: .color(goldBright), lineWidth: 0.65)
-
-            // 10) Dynamic Swirling Golden-Mist Somersault Wind & Cloud Aura at Feet (凌空罡气筋斗流云)
-            var cloudRibbon1 = Path()
-            cloudRibbon1.move(to: pt(15, 81))
-            cloudRibbon1.addCurve(to: pt(76, 80), control1: pt(32, 88), control2: pt(60, 88))
-            cloudRibbon1.addQuadCurve(to: pt(71, 75), control: pt(80, 77))
-            ctx.stroke(
-                cloudRibbon1,
-                with: .linearGradient(Gradient(colors: [.clear, goldBright, goldMid, .clear]), startPoint: pt(15, 82), endPoint: pt(78, 78)),
-                style: StrokeStyle(lineWidth: 3.4, lineCap: .round)
-            )
-            var cloudRibbon2 = Path()
-            cloudRibbon2.move(to: pt(24, 85))
-            cloudRibbon2.addCurve(to: pt(68, 84), control1: pt(38, 90), control2: pt(56, 89))
-            ctx.stroke(
-                cloudRibbon2,
-                with: .linearGradient(Gradient(colors: [.clear, Color(hex: 0xFFF7D6), goldBright, .clear]), startPoint: pt(24, 85), endPoint: pt(68, 84)),
-                style: StrokeStyle(lineWidth: 2.0, lineCap: .round)
-            )
-
-            // Floating fiery gold sparks around the hero
-            let sparks: [(CGFloat, CGFloat, CGFloat)] = [
-                (17, 36, 1.5), (75, 29, 1.7), (73, 55, 1.4), (21, 66, 1.3), (66, 70, 1.6)
-            ]
-            for (ex, ey, er) in sparks {
-                let r = CGRect(x: (ex - er) * sx, y: (ey - er) * sy, width: er * 2 * sx, height: er * 2 * sy)
-                ctx.fill(Path(ellipseIn: r), with: .color(goldBright.opacity(0.9)))
+        let activeForm = wukongForm
+        return Canvas { ctx, size in
+            switch activeForm {
+            case .shadowMist:
+                drawWukongShadowMist(in: &ctx, size: size)
+            case .exorcistRing:
+                drawWukongExorcistRing(in: &ctx, size: size)
+            case .battleCloseup:
+                drawWukongBattleCloseup(in: &ctx, size: size)
             }
         }
         .frame(width: 92, height: 96)
         .compositingGroup()
-        .shadow(color: Color(hex: 0xFF6B1A).opacity(dark ? 0.38 : 0.22), radius: dark ? 7 : 3, y: 2)
+        .shadow(
+            color: (activeForm == .battleCloseup ? Color(hex: 0xFFB830) : Color(hex: 0xE6221C))
+                .opacity(activeForm == .shadowMist ? (dark ? 0.24 : 0.14) : (dark ? 0.38 : 0.22)),
+            radius: activeForm == .battleCloseup ? (dark ? 8 : 4) : (dark ? 6 : 3),
+            y: 2
+        )
+    }
+
+    // Form 1 (Sleeping): 玄墨隐雾 · 黑影蛰伏
+    private func drawWukongShadowMist(in ctx: inout GraphicsContext, size: CGSize) {
+        let sx = size.width / 92.0, sy = size.height / 96.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+
+        let pitch = Color(hex: 0x09080B)
+        let inkMid = Color(hex: 0x18161C)
+        let ash = Color(hex: 0x9C98A4)
+        let scarlet = Color(hex: 0xD9201B)
+        let scarletDeep = Color(hex: 0x6B0A0A)
+        let goldDim = Color(hex: 0xE0A838)
+
+        // Heavy rolling silver-grey sumi-e ink clouds shrouding the dormant shadow
+        for (mx, my, mr, a) in [(46.0, 74.0, 32.0, 0.24), (24.0, 68.0, 20.0, 0.16), (68.0, 62.0, 22.0, 0.18), (46.0, 46.0, 26.0, 0.10)] {
+            let r = CGRect(x: (mx - mr) * sx, y: (my - mr * 0.65) * sy, width: mr * 2 * sx, height: mr * 1.3 * sy)
+            ctx.fill(Path(ellipseIn: r), with: .radialGradient(
+                Gradient(colors: [Color.white.opacity(a), ash.opacity(a * 0.45), .clear]),
+                center: pt(mx, my), startRadius: 1, endRadius: mr * sx
+            ))
+        }
+
+        // Faint dormant golden halo outline behind fog
+        ctx.stroke(Path(ellipseIn: CGRect(x: 18 * sx, y: 15 * sy, width: 56 * sx, height: 56 * sy)),
+                   with: .color(goldDim.opacity(0.28)), style: StrokeStyle(lineWidth: 0.9, dash: [6, 3]))
+
+        // Resting dark-iron Jingu Bang planted calmly behind back
+        ctx.drawLayer { layer in
+            layer.translateBy(x: 47 * sx, y: 54 * sy)
+            layer.rotate(by: .degrees(56))
+            let staff = Path(roundedRect: CGRect(x: -40 * sx, y: -2.6 * sy, width: 80 * sx, height: 5.2 * sy), cornerRadius: 1.8)
+            layer.fill(staff, with: .color(Color(hex: 0x1A171C)))
+            for ex in [-40.5, 29.5] {
+                layer.fill(Path(roundedRect: CGRect(x: ex * sx, y: -3.1 * sy, width: 11 * sx, height: 6.2 * sy), cornerRadius: 1.4),
+                           with: .color(goldDim.opacity(0.75)))
+            }
+        }
+
+        // Calmly drifting scarlet ink-scarf ribbon curling gently through the smoke
+        var ribbon = Path()
+        ribbon.move(to: pt(48, 43))
+        ribbon.addCurve(to: pt(82, 27), control1: pt(62, 41), control2: pt(72, 35))
+        ribbon.addQuadCurve(to: pt(75, 36), control: pt(80, 32))
+        ribbon.addCurve(to: pt(48, 47), control1: pt(66, 42), control2: pt(58, 46))
+        ribbon.closeSubpath()
+        ctx.fill(ribbon, with: .linearGradient(Gradient(colors: [scarletDeep, scarlet]), startPoint: pt(48, 45), endPoint: pt(82, 27)))
+
+        // Hunched, shrouded pitch-black shadow silhouette
+        var shadowBody = Path()
+        shadowBody.move(to: pt(28, 79))
+        shadowBody.addCurve(to: pt(31, 46), control1: pt(27, 65), control2: pt(28, 53))
+        shadowBody.addQuadCurve(to: pt(45, 41), control: pt(37, 41))
+        shadowBody.addQuadCurve(to: pt(60, 47), control: pt(54, 41))
+        shadowBody.addCurve(to: pt(62, 79), control1: pt(62, 57), control2: pt(62, 69))
+        shadowBody.addQuadCurve(to: pt(45, 85), control: pt(54, 86))
+        shadowBody.addQuadCurve(to: pt(28, 79), control: pt(36, 86))
+        shadowBody.closeSubpath()
+        ctx.fill(shadowBody, with: .linearGradient(Gradient(colors: [inkMid, pitch]), startPoint: pt(45, 41), endPoint: pt(45, 85)))
+
+        // Faint crimson dormant shoulder/chest seal
+        var rune = Path()
+        rune.move(to: pt(45, 49)); rune.addLine(to: pt(45, 62))
+        rune.move(to: pt(40, 51)); rune.addQuadCurve(to: pt(45, 54), control: pt(42.5, 53.5))
+        rune.addQuadCurve(to: pt(50, 51), control: pt(47.5, 53.5))
+        ctx.stroke(rune, with: .color(scarlet.opacity(0.62)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+
+        // Wrapped deep-crimson collar
+        var collar = Path()
+        collar.move(to: pt(32, 42)); collar.addQuadCurve(to: pt(58, 42), control: pt(45, 48))
+        collar.addLine(to: pt(57, 46)); collar.addQuadCurve(to: pt(33, 46), control: pt(45, 52)); collar.closeSubpath()
+        ctx.fill(collar, with: .linearGradient(Gradient(colors: [scarlet, scarletDeep]), startPoint: pt(50, 42), endPoint: pt(36, 50)))
+
+        // Bowed meditative ink-smoke head dissolving into dark mist wisps at top
+        var head = Path()
+        head.move(to: pt(34, 40))
+        head.addLine(to: pt(29, 32)); head.addLine(to: pt(33, 28))
+        head.addCurve(to: pt(44, 18), control1: pt(33, 22), control2: pt(38, 18))
+        head.addLine(to: pt(49, 21)); head.addLine(to: pt(56, 17)); head.addLine(to: pt(55, 24))
+        head.addLine(to: pt(60, 28)); head.addLine(to: pt(55, 36))
+        head.addQuadCurve(to: pt(44, 44), control: pt(51, 43))
+        head.addQuadCurve(to: pt(34, 40), control: pt(38, 43))
+        head.closeSubpath()
+        ctx.fill(head, with: .linearGradient(Gradient(colors: [Color(hex: 0x35323B), inkMid, pitch]), startPoint: pt(46, 17), endPoint: pt(44, 44)))
+
+        // Forehead faint crimson emblem + serene half-closed golden ember slits
+        ctx.stroke(Path(ellipseIn: CGRect(x: 42.9 * sx, y: 24.5 * sy, width: 2.2 * sx, height: 2.2 * sy)),
+                   with: .color(scarlet.opacity(0.75)), lineWidth: 0.9)
+        var lSlit = Path(); lSlit.move(to: pt(38.0, 33.4)); lSlit.addQuadCurve(to: pt(42.4, 34.4), control: pt(40.2, 35.0))
+        var rSlit = Path(); rSlit.move(to: pt(50.0, 33.4)); rSlit.addQuadCurve(to: pt(45.6, 34.4), control: pt(47.8, 35.0))
+        ctx.stroke(lSlit, with: .color(goldDim.opacity(0.90)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        ctx.stroke(rSlit, with: .color(goldDim.opacity(0.90)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+
+        // Foreground drifting wisp of mist across bottom
+        var fgMist = Path()
+        fgMist.move(to: pt(12, 82)); fgMist.addCurve(to: pt(80, 74), control1: pt(34, 86), control2: pt(58, 82))
+        ctx.stroke(fgMist, with: .linearGradient(
+            Gradient(colors: [.clear, Color.white.opacity(0.32), .clear]),
+            startPoint: pt(12, 82), endPoint: pt(80, 74)
+        ), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+    }
+
+    // Form 2 (Normal): 红眼金环 · 暗夜大圣
+    private func drawWukongExorcistRing(in ctx: inout GraphicsContext, size: CGSize) {
+        let sx = size.width / 92.0, sy = size.height / 96.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+
+        let pitch = Color(hex: 0x0A090C)
+        let inkMid = Color(hex: 0x1B191E)
+        let inkHighlight = Color(hex: 0x3D3942)
+        let ashLight = Color(hex: 0x928D99)
+        let scarletBright = Color(hex: 0xFA2E24)
+        let scarletMid = Color(hex: 0xBF1512)
+        let scarletDark = Color(hex: 0x5E0809)
+        let goldBright = Color(hex: 0xFFF29E)
+        let goldMid = Color(hex: 0xF5B82E)
+        let goldDeep = Color(hex: 0xB86E10)
+
+        // 1) Iconic thin pure-gold halo behind shoulders
+        let mainHalo = CGRect(x: 15 * sx, y: 11 * sy, width: 60 * sx, height: 60 * sy)
+        ctx.stroke(Path(ellipseIn: mainHalo), with: .color(goldBright.opacity(0.75)), lineWidth: 1.25)
+        ctx.stroke(Path(ellipseIn: mainHalo.insetBy(dx: -1.5, dy: -1.5)), with: .color(goldMid.opacity(0.22)), lineWidth: 3.0)
+
+        // 2) Soft organic silver-grey ink mist behind boots
+        for (mx, my, mr, a) in [(34.0, 80.0, 22.0, 0.16), (56.0, 76.0, 24.0, 0.18), (68.0, 66.0, 18.0, 0.12)] {
+            let r = CGRect(x: (mx - mr) * sx, y: (my - mr * 0.65) * sy, width: mr * 2 * sx, height: mr * 1.3 * sy)
+            ctx.fill(Path(ellipseIn: r), with: .radialGradient(
+                Gradient(colors: [Color.white.opacity(a), ashLight.opacity(a * 0.45), .clear]),
+                center: pt(mx, my), startRadius: 1, endRadius: mr * sx
+            ))
+        }
+
+        // 3) Massive Obsidian & Molten-Gold Engraved Jingu Bang slung across back
+        ctx.drawLayer { layer in
+            layer.translateBy(x: 45 * sx, y: 50 * sy)
+            layer.rotate(by: .degrees(54))
+            let staffPath = Path(roundedRect: CGRect(x: -44 * sx, y: -3.2 * sy, width: 88 * sx, height: 6.4 * sy), cornerRadius: 2.0 * sx)
+            layer.fill(staffPath, with: .linearGradient(
+                Gradient(colors: [Color(hex: 0x262124), pitch, Color(hex: 0x1A1315)]),
+                startPoint: CGPoint(x: 0, y: -3.5 * sy), endPoint: CGPoint(x: 0, y: 3.5 * sy)
+            ))
+            var magma = Path()
+            magma.move(to: CGPoint(x: -34 * sx, y: 0))
+            magma.addCurve(to: CGPoint(x: -10 * sx, y: 0), control1: CGPoint(x: -26 * sx, y: -2.4 * sy), control2: CGPoint(x: -18 * sx, y: 2.4 * sy))
+            magma.move(to: CGPoint(x: 8 * sx, y: 0))
+            magma.addCurve(to: CGPoint(x: 34 * sx, y: 0), control1: CGPoint(x: 16 * sx, y: -2.4 * sy), control2: CGPoint(x: 26 * sx, y: 2.4 * sy))
+            layer.stroke(magma, with: .color(Color(hex: 0xF57D1F)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            for ex in [-44.5, 31.5] {
+                let cap = Path(roundedRect: CGRect(x: ex * sx, y: -3.8 * sy, width: 13 * sx, height: 7.6 * sy), cornerRadius: 1.5)
+                layer.fill(cap, with: .linearGradient(Gradient(colors: [goldBright, goldMid, goldDeep]),
+                                                      startPoint: CGPoint(x: 0, y: -4 * sy), endPoint: CGPoint(x: 0, y: 4 * sy)))
+                layer.stroke(cap, with: .color(pitch), lineWidth: 0.9)
+            }
+            layer.stroke(staffPath, with: .color(pitch), lineWidth: 1.0)
+        }
+
+        // 4) Sweeping calligraphy S-wave Blood-Crimson Scarf whipping UP-RIGHT
+        var scarfTail = Path()
+        scarfTail.move(to: pt(48, 37))
+        scarfTail.addCurve(to: pt(88, 10), control1: pt(62, 34), control2: pt(76, 26))
+        scarfTail.addQuadCurve(to: pt(82, 23), control: pt(87, 17))
+        scarfTail.addCurve(to: pt(65, 37), control1: pt(76, 28), control2: pt(72, 33))
+        scarfTail.addLine(to: pt(76, 35))
+        scarfTail.addCurve(to: pt(48, 43), control1: pt(66, 42), control2: pt(57, 44))
+        scarfTail.closeSubpath()
+        ctx.fill(scarfTail, with: .linearGradient(
+            Gradient(colors: [scarletDark, scarletMid, scarletBright]),
+            startPoint: pt(48, 40), endPoint: pt(88, 10)
+        ))
+        var whip = Path()
+        whip.move(to: pt(35, 40))
+        whip.addCurve(to: pt(11, 47), control1: pt(25, 38), control2: pt(18, 42))
+        whip.addQuadCurve(to: pt(21, 46), control: pt(15, 48))
+        ctx.stroke(whip, with: .color(scarletBright), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+
+        // 5) Lean V-tapered Mythic Monkey-God Body
+        var body = Path()
+        body.move(to: pt(31, 42))
+        body.addQuadCurve(to: pt(45, 38), control: pt(38, 38))
+        body.addQuadCurve(to: pt(59, 42), control: pt(52, 38))
+        body.addCurve(to: pt(52, 62), control1: pt(58, 50), control2: pt(54, 56))
+        body.addCurve(to: pt(55, 83), control1: pt(55, 70), control2: pt(56, 77))
+        body.addQuadCurve(to: pt(47, 89), control: pt(52, 88))
+        body.addLine(to: pt(45, 75)); body.addLine(to: pt(42, 89))
+        body.addQuadCurve(to: pt(35, 83), control: pt(37, 88))
+        body.addCurve(to: pt(38, 62), control1: pt(35, 76), control2: pt(36, 69))
+        body.addCurve(to: pt(31, 42), control1: pt(36, 55), control2: pt(32, 49))
+        body.closeSubpath()
+        ctx.fill(body, with: .linearGradient(Gradient(colors: [inkHighlight, inkMid, pitch]), startPoint: pt(38, 39), endPoint: pt(52, 88)))
+
+        // Sculptural charcoal-silver chest planes
+        var pecL = Path(); pecL.move(to: pt(36, 45)); pecL.addQuadCurve(to: pt(44, 47), control: pt(40, 44)); pecL.addQuadCurve(to: pt(37, 52), control: pt(42, 52)); pecL.closeSubpath()
+        ctx.fill(pecL, with: .color(ashLight.opacity(0.18)))
+        var pecR = Path(); pecR.move(to: pt(54, 45)); pecR.addQuadCurve(to: pt(46, 47), control: pt(50, 44)); pecR.addQuadCurve(to: pt(53, 52), control: pt(48, 52)); pecR.closeSubpath()
+        ctx.fill(pecR, with: .color(ashLight.opacity(0.14)))
+
+        // Blood-crimson ink-dipped arms & claw hand
+        var leftArm = Path()
+        leftArm.move(to: pt(34, 43)); leftArm.addCurve(to: pt(24, 67), control1: pt(28, 50), control2: pt(25, 58))
+        leftArm.addLine(to: pt(28, 70)); leftArm.addCurve(to: pt(36, 50), control1: pt(30, 61), control2: pt(33, 55)); leftArm.closeSubpath()
+        ctx.fill(leftArm, with: .linearGradient(Gradient(colors: [inkMid, pitch, scarletMid, scarletBright]), startPoint: pt(33, 44), endPoint: pt(25, 70)))
+
+        var rightArm = Path()
+        rightArm.move(to: pt(56, 43)); rightArm.addCurve(to: pt(65, 73), control1: pt(62, 51), control2: pt(65, 62))
+        rightArm.addLine(to: pt(59, 76)); rightArm.addCurve(to: pt(53, 51), control1: pt(59, 65), control2: pt(56, 57)); rightArm.closeSubpath()
+        ctx.fill(rightArm, with: .linearGradient(Gradient(colors: [inkMid, pitch, scarletMid, scarletBright]), startPoint: pt(55, 44), endPoint: pt(64, 75)))
+
+        var hand = Path()
+        hand.move(to: pt(60, 73)); hand.addLine(to: pt(66, 73)); hand.addLine(to: pt(66, 80))
+        hand.addLine(to: pt(63, 78)); hand.addLine(to: pt(61, 81)); hand.addLine(to: pt(58, 76)); hand.closeSubpath()
+        ctx.fill(hand, with: .color(scarletBright))
+
+        // Glowing chest flame-seal & shoulder cloud-swirl rune
+        var runes = Path()
+        runes.move(to: pt(45, 45)); runes.addLine(to: pt(45, 60))
+        runes.move(to: pt(39, 47)); runes.addQuadCurve(to: pt(45, 51), control: pt(42, 50)); runes.addQuadCurve(to: pt(51, 47), control: pt(48, 50))
+        runes.move(to: pt(56, 46)); runes.addCurve(to: pt(59, 51), control1: pt(61, 45), control2: pt(62, 50)); runes.addQuadCurve(to: pt(56, 49), control: pt(56, 51))
+        ctx.stroke(runes, with: .color(scarletBright), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+        ctx.fill(Path(ellipseIn: CGRect(x: 43.4 * sx, y: 49.6 * sy, width: 3.2 * sx, height: 3.2 * sy)),
+                 with: .radialGradient(Gradient(colors: [goldBright, scarletBright]), center: pt(45, 51.2), startRadius: 0.2, endRadius: 2.0))
+
+        // Wrapped scarlet collar
+        var collar = Path()
+        collar.move(to: pt(32, 39)); collar.addQuadCurve(to: pt(58, 37), control: pt(45, 44))
+        collar.addLine(to: pt(60, 42)); collar.addQuadCurve(to: pt(31, 44), control: pt(45, 49)); collar.closeSubpath()
+        ctx.fill(collar, with: .linearGradient(Gradient(colors: [scarletBright, scarletMid, scarletDark]), startPoint: pt(52, 37), endPoint: pt(32, 46)))
+        ctx.stroke(collar, with: .color(pitch), lineWidth: 1.0)
+
+        // Wild swept-back ash-charcoal mane & shadowed face
+        var headMane = Path()
+        headMane.move(to: pt(33, 37)); headMane.addLine(to: pt(28, 33)); headMane.addLine(to: pt(30, 30))
+        headMane.addLine(to: pt(26, 25)); headMane.addLine(to: pt(31, 24))
+        headMane.addCurve(to: pt(40, 11), control1: pt(29, 17), control2: pt(34, 12))
+        headMane.addLine(to: pt(44, 15)); headMane.addLine(to: pt(51, 9)); headMane.addLine(to: pt(52, 15))
+        headMane.addLine(to: pt(63, 12)); headMane.addLine(to: pt(57, 19)); headMane.addLine(to: pt(65, 19))
+        headMane.addLine(to: pt(57, 25)); headMane.addLine(to: pt(61, 27)); headMane.addLine(to: pt(55, 31))
+        headMane.addLine(to: pt(57, 35))
+        headMane.addCurve(to: pt(44, 41), control1: pt(52, 39), control2: pt(48, 41))
+        headMane.addCurve(to: pt(33, 37), control1: pt(39, 41), control2: pt(35, 39))
+        headMane.closeSubpath()
+        ctx.fill(headMane, with: .linearGradient(Gradient(colors: [ashLight.opacity(0.90), inkHighlight, inkMid, pitch]), startPoint: pt(47, 10), endPoint: pt(44, 40)))
+
+        var facePlane = Path()
+        facePlane.move(to: pt(35, 24)); facePlane.addLine(to: pt(53, 24)); facePlane.addLine(to: pt(51, 34))
+        facePlane.addQuadCurve(to: pt(44, 39.2), control: pt(48.5, 38.2)); facePlane.addQuadCurve(to: pt(37, 34), control: pt(39.5, 38.2)); facePlane.closeSubpath()
+        ctx.fill(facePlane, with: .linearGradient(Gradient(colors: [Color(hex: 0x2B252A), pitch]), startPoint: pt(44, 24), endPoint: pt(44, 40)))
+
+        // Crimson forehead emblem + cheek war-marks
+        ctx.stroke(Path(ellipseIn: CGRect(x: 42.6 * sx, y: 19.6 * sy, width: 2.8 * sx, height: 2.8 * sy)), with: .color(scarletBright), lineWidth: 1.0)
+        var faceRunes = Path()
+        faceRunes.move(to: pt(44, 22.6)); faceRunes.addLine(to: pt(44, 26.8))
+        faceRunes.move(to: pt(35.8, 28.8)); faceRunes.addQuadCurve(to: pt(41.2, 34.8), control: pt(37.6, 32.8))
+        faceRunes.move(to: pt(52.2, 28.8)); faceRunes.addQuadCurve(to: pt(46.8, 34.8), control: pt(50.4, 32.8))
+        ctx.stroke(faceRunes, with: .color(scarletBright.opacity(0.92)), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+
+        // Burning Fiery-Gold Eyes (暗夜金睛)
+        drawWukongBurningEyes(in: &ctx, sx: sx, sy: sy, leftX: 40.3, rightX: 48.0, y: 29.4, intense: false)
+
+        // Tilted Thin Golden Circlet Halo
+        ctx.drawLayer { layer in
+            layer.translateBy(x: 45 * sx, y: 18 * sy)
+            layer.rotate(by: .degrees(14))
+            layer.stroke(Path(ellipseIn: CGRect(x: -17 * sx, y: -4.2 * sy, width: 34 * sx, height: 8.4 * sy)),
+                         with: .color(goldBright.opacity(0.92)), lineWidth: 1.35)
+        }
+    }
+
+    // Form 3 (Stressed / High RAM): 横棍破魔 · 紧箍金雷近景特写
+    private func drawWukongBattleCloseup(in ctx: inout GraphicsContext, size: CGSize) {
+        let sx = size.width / 92.0, sy = size.height / 96.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+
+        let pitch = Color(hex: 0x060508)
+        let inkDeep = Color(hex: 0x121016)
+        let inkMid = Color(hex: 0x221E28)
+        let inkAsh = Color(hex: 0x4E4957)
+        let scarletDeep = Color(hex: 0x5A0608)
+        let scarletMid = Color(hex: 0xB81110)
+        let scarletBright = Color(hex: 0xF5261A)
+        let flameOrange = Color(hex: 0xFF7A12)
+        let bronzeDark = Color(hex: 0x6E420A)
+        let goldMid = Color(hex: 0xEFA926)
+        let goldBright = Color(hex: 0xFFF29C)
+        let lightningCore = Color(hex: 0xFFFFF0)
+
+        // 1) Atmospheric Storm Smoke & Fiery Magma Rim Backlight
+        for (mx, my, mr, col) in [
+            (28.0, 28.0, 25.0, Color(hex: 0x625D6B, opacity: 0.20)),
+            (66.0, 32.0, 28.0, flameOrange.opacity(0.24)),
+            (46.0, 68.0, 28.0, scarletBright.opacity(0.22)),
+            (44.0, 82.0, 24.0, Color(hex: 0x26222C, opacity: 0.28)),
+        ] {
+            let r = CGRect(x: (mx - mr) * sx, y: (my - mr * 0.72) * sy, width: mr * 2 * sx, height: mr * 1.44 * sy)
+            ctx.fill(Path(ellipseIn: r), with: .radialGradient(
+                Gradient(colors: [col, .clear]), center: pt(mx, my), startRadius: 1, endRadius: mr * sx
+            ))
+        }
+
+        // 2) Raging Liquid-Flame Scarlet Cloak billowing organically across the dark sky
+        var leftWhip = Path()
+        leftWhip.move(to: pt(26, 46))
+        leftWhip.addCurve(to: pt(4, 41), control1: pt(17, 43), control2: pt(10, 44))
+        leftWhip.addQuadCurve(to: pt(12, 47), control: pt(7, 45))
+        leftWhip.addCurve(to: pt(24, 52), control1: pt(16, 49), control2: pt(20, 50))
+        leftWhip.closeSubpath()
+        ctx.fill(leftWhip, with: .linearGradient(Gradient(colors: [scarletMid, scarletDeep]), startPoint: pt(26, 46), endPoint: pt(4, 41)))
+
+        var capeMain = Path()
+        capeMain.move(to: pt(48, 43))
+        capeMain.addCurve(to: pt(90, 14), control1: pt(64, 34), control2: pt(76, 26))
+        capeMain.addQuadCurve(to: pt(83, 25), control: pt(89, 20))
+        capeMain.addCurve(to: pt(68, 37), control1: pt(77, 29), control2: pt(73, 33))
+        capeMain.addQuadCurve(to: pt(89, 32), control: pt(80, 36))
+        capeMain.addCurve(to: pt(74, 45), control1: pt(85, 39), control2: pt(80, 42))
+        capeMain.addCurve(to: pt(52, 57), control1: pt(66, 49), control2: pt(59, 54))
+        capeMain.closeSubpath()
+        ctx.fill(capeMain, with: .linearGradient(
+            Gradient(colors: [scarletDeep, scarletMid, scarletBright, flameOrange]),
+            startPoint: pt(48, 52), endPoint: pt(89, 15)
+        ))
+        var capeFire = Path()
+        capeFire.move(to: pt(52, 46))
+        capeFire.addCurve(to: pt(81, 23), control1: pt(64, 41), control2: pt(72, 33))
+        capeFire.addQuadCurve(to: pt(71, 36), control: pt(78, 31))
+        capeFire.addCurve(to: pt(55, 51), control1: pt(64, 42), control2: pt(59, 47))
+        capeFire.closeSubpath()
+        ctx.fill(capeFire, with: .linearGradient(
+            Gradient(colors: [goldBright, flameOrange, scarletBright.opacity(0.45), .clear]),
+            startPoint: pt(54, 47), endPoint: pt(81, 23)
+        ))
+        var capeFold = Path()
+        capeFold.move(to: pt(54, 49)); capeFold.addCurve(to: pt(82, 34), control1: pt(65, 45), control2: pt(74, 40))
+        ctx.stroke(capeFold, with: .color(scarletDeep.opacity(0.8)), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+
+        // 3) Two Ultra-Sleek Sweeping Crown Plumes (双翎)
+        for (start, ctrl1, ctrl2, tip, thick) in [
+            (pt(39, 16), pt(51, 5), pt(67, 2), pt(84, 5), CGFloat(1.9)),
+            (pt(46, 17), pt(59, 9), pt(74, 7), pt(89, 13), CGFloat(1.5)),
+        ] {
+            var plume = Path()
+            plume.move(to: CGPoint(x: start.x, y: start.y - thick * 0.5))
+            plume.addCurve(to: tip, control1: CGPoint(x: ctrl1.x, y: ctrl1.y - thick * 0.45), control2: CGPoint(x: ctrl2.x, y: ctrl2.y - thick * 0.25))
+            plume.addCurve(to: CGPoint(x: start.x, y: start.y + thick * 0.65), control1: CGPoint(x: ctrl2.x, y: ctrl2.y + thick * 0.2), control2: CGPoint(x: ctrl1.x, y: ctrl1.y + thick * 0.55))
+            plume.closeSubpath()
+            ctx.fill(plume, with: .linearGradient(
+                Gradient(colors: [Color(hex: 0x1D0A0C), scarletMid, scarletBright, goldMid]),
+                startPoint: start, endPoint: tip
+            ))
+        }
+
+        // 4) Looming Hunched Predatory Upper Body & Shoulders dissolving cleanly behind diagonal staff
+        var torso = Path()
+        torso.move(to: pt(16, 72))
+        torso.addCurve(to: pt(19, 49), control1: pt(15, 62), control2: pt(16, 54))
+        torso.addCurve(to: pt(34, 41), control1: pt(22, 44), control2: pt(28, 41))
+        torso.addLine(to: pt(52, 41))
+        torso.addCurve(to: pt(68, 49), control1: pt(59, 41), control2: pt(65, 44))
+        torso.addCurve(to: pt(70, 69), control1: pt(71, 56), control2: pt(71, 63))
+        torso.addCurve(to: pt(44, 83), control1: pt(64, 76), control2: pt(54, 81))
+        torso.addCurve(to: pt(16, 72), control1: pt(32, 84), control2: pt(22, 79))
+        torso.closeSubpath()
+        ctx.fill(torso, with: .linearGradient(
+            Gradient(colors: [inkMid, inkDeep, pitch, pitch.opacity(0.0)]),
+            startPoint: pt(42, 42), endPoint: pt(44, 85)
+        ))
+
+        // Thick draped dark-crimson battle scarf wrapping fiercely around collar & shoulder
+        var battleScarf = Path()
+        battleScarf.move(to: pt(19, 53))
+        battleScarf.addCurve(to: pt(42, 46), control1: pt(24, 46), control2: pt(33, 45))
+        battleScarf.addCurve(to: pt(66, 51), control1: pt(51, 45), control2: pt(60, 46))
+        battleScarf.addCurve(to: pt(57, 63), control1: pt(65, 57), control2: pt(61, 61))
+        battleScarf.addQuadCurve(to: pt(41, 59), control: pt(49, 63))
+        battleScarf.addCurve(to: pt(22, 61), control1: pt(33, 62), control2: pt(26, 63))
+        battleScarf.closeSubpath()
+        ctx.fill(battleScarf, with: .linearGradient(
+            Gradient(colors: [scarletBright.opacity(0.88), scarletMid, scarletDeep, Color(hex: 0x260507)]),
+            startPoint: pt(62, 48), endPoint: pt(22, 61)
+        ))
+        var scarfFolds = Path()
+        scarfFolds.move(to: pt(25, 52)); scarfFolds.addQuadCurve(to: pt(55, 54), control: pt(40, 58))
+        scarfFolds.move(to: pt(31, 48)); scarfFolds.addQuadCurve(to: pt(58, 49), control: pt(45, 53))
+        ctx.stroke(scarfFolds, with: .color(pitch.opacity(0.75)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+
+        // Glowing molten magma cracks burning across left shoulder & chest
+        let shoulderGlow = CGRect(x: 17 * sx, y: 46 * sy, width: 17 * sx, height: 18 * sy)
+        ctx.fill(Path(ellipseIn: shoulderGlow), with: .radialGradient(
+            Gradient(colors: [flameOrange.opacity(0.55), scarletBright.opacity(0.28), .clear]),
+            center: pt(24, 55), startRadius: 1, endRadius: 10 * sx
+        ))
+        var magmaVein = Path()
+        magmaVein.move(to: pt(22, 51)); magmaVein.addQuadCurve(to: pt(29, 55), control: pt(26, 52))
+        magmaVein.addQuadCurve(to: pt(25, 62), control: pt(28, 59))
+        magmaVein.move(to: pt(38, 53)); magmaVein.addQuadCurve(to: pt(43, 59), control: pt(41, 56))
+        ctx.stroke(magmaVein, with: .color(flameOrange.opacity(0.85)), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+        ctx.stroke(magmaVein, with: .color(goldBright), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+
+        // 5) Close-Up Predatory Head — Wild Charcoal Mane + Sculpted Horned Circlet + Lethal Eyes
+        for earPts in [
+            [pt(25, 34), pt(18.5, 31.5), pt(21.5, 38), pt(26, 39.5)],
+            [pt(59, 34), pt(65.5, 31.5), pt(62.5, 38), pt(58, 39.5)],
+        ] {
+            var ear = Path()
+            ear.move(to: earPts[0]); ear.addLine(to: earPts[1]); ear.addLine(to: earPts[2]); ear.addLine(to: earPts[3]); ear.closeSubpath()
+            ctx.fill(ear, with: .linearGradient(Gradient(colors: [inkAsh, inkDeep, pitch]), startPoint: earPts[1], endPoint: earPts[3]))
+        }
+
+        var head = Path()
+        head.move(to: pt(28, 44))
+        head.addLine(to: pt(25, 36))
+        head.addLine(to: pt(22, 30)); head.addLine(to: pt(26, 28))
+        head.addCurve(to: pt(30, 15), control1: pt(24, 22), control2: pt(27, 18))
+        head.addLine(to: pt(34, 18))
+        head.addLine(to: pt(39, 9.5))
+        head.addLine(to: pt(43, 14))
+        head.addLine(to: pt(48, 10.5))
+        head.addLine(to: pt(50, 16))
+        head.addLine(to: pt(56, 15))
+        head.addCurve(to: pt(58, 29), control1: pt(58, 20), control2: pt(59, 25))
+        head.addLine(to: pt(60, 32)); head.addLine(to: pt(56, 44))
+        head.addCurve(to: pt(42, 52), control1: pt(51, 49.5), control2: pt(46.5, 52))
+        head.addCurve(to: pt(28, 44), control1: pt(37.5, 52), control2: pt(33, 49.5))
+        head.closeSubpath()
+        ctx.fill(head, with: .linearGradient(
+            Gradient(colors: [inkAsh.opacity(0.92), inkMid, inkDeep, pitch]),
+            startPoint: pt(42, 10), endPoint: pt(42, 52)
+        ))
+
+        var faceMask = Path()
+        faceMask.move(to: pt(29, 34))
+        faceMask.addQuadCurve(to: pt(42, 36.5), control: pt(35, 34.5))
+        faceMask.addQuadCurve(to: pt(55, 34), control: pt(49, 34.5))
+        faceMask.addLine(to: pt(53, 45))
+        faceMask.addQuadCurve(to: pt(42, 51), control: pt(48, 50))
+        faceMask.addQuadCurve(to: pt(31, 45), control: pt(36, 50))
+        faceMask.closeSubpath()
+        ctx.fill(faceMask, with: .linearGradient(
+            Gradient(colors: [Color(hex: 0x26222B), inkDeep, pitch]),
+            startPoint: pt(42, 34), endPoint: pt(42, 51)
+        ))
+
+        var rimReflect = Path()
+        rimReflect.move(to: pt(31, 45)); rimReflect.addQuadCurve(to: pt(42, 51.5), control: pt(36, 50.5))
+        rimReflect.addQuadCurve(to: pt(53, 45), control: pt(48, 50.5))
+        ctx.stroke(rimReflect, with: .color(scarletBright.opacity(0.45)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+
+        // Sculpted antique dark-gold V-dipped horned filigree circlet (暗金紧箍)
+        var browBand = Path()
+        browBand.move(to: pt(26.5, 30.0))
+        browBand.addQuadCurve(to: pt(42.0, 34.6), control: pt(34.5, 33.4))
+        browBand.addQuadCurve(to: pt(57.5, 30.0), control: pt(49.5, 33.4))
+        browBand.addLine(to: pt(56.8, 31.8))
+        browBand.addQuadCurve(to: pt(42.0, 36.6), control: pt(49.2, 35.4))
+        browBand.addQuadCurve(to: pt(27.2, 31.8), control: pt(34.8, 35.4))
+        browBand.closeSubpath()
+        ctx.fill(browBand, with: .linearGradient(
+            Gradient(colors: [bronzeDark, goldMid, goldBright, goldMid, bronzeDark]),
+            startPoint: pt(26.5, 31), endPoint: pt(57.5, 31)
+        ))
+        ctx.stroke(browBand, with: .color(pitch), lineWidth: 0.75)
+
+        var stem = Path()
+        stem.move(to: pt(40.7, 34.8)); stem.addLine(to: pt(43.3, 34.8))
+        stem.addLine(to: pt(43.0, 30.6)); stem.addLine(to: pt(41.0, 30.6)); stem.closeSubpath()
+        ctx.fill(stem, with: .linearGradient(Gradient(colors: [bronzeDark, goldBright, bronzeDark]), startPoint: pt(40.7, 32), endPoint: pt(43.3, 32)))
+
+        for dir in [CGFloat(-1), CGFloat(1)] {
+            var horn = Path()
+            horn.move(to: pt(42.0 + dir * 0.6, 31.5))
+            horn.addCurve(to: pt(42.0 + dir * 3.8, 20.2),
+                          control1: pt(42.0 + dir * 6.8, 30.8),
+                          control2: pt(42.0 + dir * 7.8, 24.4))
+            horn.addCurve(to: pt(42.0 + dir * 0.6, 29.0),
+                          control1: pt(42.0 + dir * 5.2, 24.0),
+                          control2: pt(42.0 + dir * 4.4, 28.4))
+            horn.closeSubpath()
+            ctx.fill(horn, with: .linearGradient(
+                Gradient(colors: [bronzeDark, goldMid, goldBright]),
+                startPoint: pt(42.0 + dir * 1.0, 31.0),
+                endPoint: pt(42.0 + dir * 4.5, 20.5)
+            ))
+            ctx.stroke(horn, with: .color(pitch), lineWidth: 0.7)
+        }
+
+        // Lethal predatory fiery golden-orange eyes beneath furrowed dark brows
+        drawWukongBurningEyes(in: &ctx, sx: sx, sy: sy, leftX: 35.6, rightX: 48.4, y: 39.2, intense: true)
+        var brows = Path()
+        brows.move(to: pt(31.2, 36.2)); brows.addQuadCurve(to: pt(39.4, 39.0), control: pt(35.8, 37.0))
+        brows.move(to: pt(52.8, 36.2)); brows.addQuadCurve(to: pt(44.6, 39.0), control: pt(48.2, 37.0))
+        ctx.stroke(brows, with: .color(pitch), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+
+        // 6) Massive Foreground Blazing Magma-Rune Jingu Bang slashing across lower frame
+        ctx.drawLayer { layer in
+            layer.translateBy(x: 46.5 * sx, y: 67.5 * sy)
+            layer.rotate(by: .degrees(-17))
+
+            let auraRect = CGRect(x: -47 * sx, y: -8.5 * sy, width: 94 * sx, height: 17 * sy)
+            layer.fill(Path(roundedRect: auraRect, cornerRadius: 8), with: .linearGradient(
+                Gradient(colors: [scarletBright.opacity(0.08), scarletBright.opacity(0.45), flameOrange.opacity(0.42), scarletBright.opacity(0.14)]),
+                startPoint: CGPoint(x: -47 * sx, y: 0), endPoint: CGPoint(x: 47 * sx, y: 0)
+            ))
+
+            let staffRect = CGRect(x: -46.5 * sx, y: -4.4 * sy, width: 93 * sx, height: 8.8 * sy)
+            let staffPath = Path(roundedRect: staffRect, cornerRadius: 2.2)
+            layer.fill(staffPath, with: .linearGradient(
+                Gradient(colors: [Color(hex: 0x3D0406), scarletMid, scarletBright, flameOrange, scarletMid, Color(hex: 0x3D0406)]),
+                startPoint: CGPoint(x: 0, y: -4.4 * sy), endPoint: CGPoint(x: 0, y: 4.4 * sy)
+            ))
+
+            var runes = Path()
+            for rx in [-30.0, -14.0, 2.0, 18.0] {
+                runes.move(to: CGPoint(x: rx * sx, y: 1.8 * sy))
+                runes.addCurve(to: CGPoint(x: (rx + 10.5) * sx, y: -1.6 * sy),
+                               control1: CGPoint(x: (rx + 2.5) * sx, y: -2.8 * sy),
+                               control2: CGPoint(x: (rx + 8.0) * sx, y: 2.8 * sy))
+                runes.addQuadCurve(to: CGPoint(x: (rx + 7.5) * sx, y: -2.5 * sy),
+                                   control: CGPoint(x: (rx + 11.2) * sx, y: -3.0 * sy))
+            }
+            layer.stroke(runes, with: .color(flameOrange.opacity(0.75)), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            layer.stroke(runes, with: .color(goldBright), style: StrokeStyle(lineWidth: 1.05, lineCap: .round))
+
+            for ex in [-47.0, 32.5] {
+                let cap = Path(roundedRect: CGRect(x: ex * sx, y: -5.0 * sy, width: 14.5 * sx, height: 10.0 * sy), cornerRadius: 1.8)
+                layer.fill(cap, with: .linearGradient(
+                    Gradient(colors: [goldBright, goldMid, bronzeDark, Color(hex: 0x452505)]),
+                    startPoint: CGPoint(x: 0, y: -5.0 * sy), endPoint: CGPoint(x: 0, y: 5.0 * sy)
+                ))
+                let bandX = (ex < 0 ? ex + 10.5 : ex + 3.8) * sx
+                layer.stroke(Path { p in p.move(to: CGPoint(x: bandX, y: -4.8 * sy)); p.addLine(to: CGPoint(x: bandX, y: 4.8 * sy)) },
+                             with: .color(pitch.opacity(0.75)), lineWidth: 1.2)
+                layer.stroke(cap, with: .color(pitch), lineWidth: 0.95)
+            }
+            layer.stroke(staffPath, with: .color(pitch), lineWidth: 1.0)
+        }
+
+        // Fierce crimson-lit gripping claw hand wrapping over the foreground staff
+        var gripHand = Path()
+        gripHand.move(to: pt(61, 56))
+        gripHand.addQuadCurve(to: pt(69, 59), control: pt(66, 56))
+        gripHand.addLine(to: pt(68, 67))
+        gripHand.addLine(to: pt(65, 65.5)); gripHand.addLine(to: pt(63.5, 68.5))
+        gripHand.addLine(to: pt(61, 66.5)); gripHand.addLine(to: pt(58.5, 68))
+        gripHand.addQuadCurve(to: pt(61, 56), control: pt(58, 61))
+        gripHand.closeSubpath()
+        ctx.fill(gripHand, with: .linearGradient(Gradient(colors: [scarletBright, scarletDeep, pitch]), startPoint: pt(60, 67), endPoint: pt(66, 57)))
+        ctx.stroke(gripHand, with: .color(pitch), lineWidth: 0.85)
+
+        // 7) Hair-thin branching golden lightning fractures crackling across face & staff
+        func drawCrackLightning(_ mainPts: [(CGFloat, CGFloat)], branches: [[(CGFloat, CGFloat)]] = [], coreWidth: CGFloat = 0.85) {
+            var main = Path()
+            if let first = mainPts.first {
+                main.move(to: pt(first.0, first.1))
+                for p in mainPts.dropFirst() { main.addLine(to: pt(p.0, p.1)) }
+            }
+            ctx.stroke(main, with: .color(goldMid.opacity(0.42)), style: StrokeStyle(lineWidth: coreWidth * 3.0, lineCap: .round, lineJoin: .round))
+            ctx.stroke(main, with: .color(lightningCore), style: StrokeStyle(lineWidth: coreWidth, lineCap: .round, lineJoin: .round))
+
+            for br in branches {
+                var bp = Path()
+                if let f = br.first {
+                    bp.move(to: pt(f.0, f.1))
+                    for p in br.dropFirst() { bp.addLine(to: pt(p.0, p.1)) }
+                }
+                ctx.stroke(bp, with: .color(goldBright.opacity(0.88)), style: StrokeStyle(lineWidth: coreWidth * 0.65, lineCap: .round, lineJoin: .round))
+            }
+        }
+
+        drawCrackLightning(
+            [(13, 38), (22, 43), (27, 51), (22, 60), (25, 73), (18, 85)],
+            branches: [[(22, 43), (15, 48)], [(27, 51), (34, 53)], [(22, 60), (14, 65)]],
+            coreWidth: 0.85
+        )
+        drawCrackLightning(
+            [(78, 44), (70, 52), (75, 61), (71, 72), (80, 81)],
+            branches: [[(70, 52), (63, 49)], [(75, 61), (83, 59)], [(71, 72), (65, 78)]],
+            coreWidth: 0.85
+        )
+        drawCrackLightning(
+            [(50, 59), (56, 52), (62, 46)],
+            branches: [[(56, 52), (59, 55)]],
+            coreWidth: 0.65
+        )
+
+        // Subtle drifting silver-ash smoke ribbon anchoring the lower edge organically on any desktop wallpaper
+        var lowerMist = Path()
+        lowerMist.move(to: pt(16, 86))
+        lowerMist.addCurve(to: pt(76, 75), control1: pt(36, 89), control2: pt(58, 84))
+        ctx.stroke(lowerMist, with: .linearGradient(
+            Gradient(colors: [.clear, Color.white.opacity(0.24), Color(hex: 0xFF7A12, opacity: 0.16), .clear]),
+            startPoint: pt(16, 86), endPoint: pt(76, 75)
+        ), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+
+        // 8) Razor-sharp diamond-tapered flying ember sparks
+        let sparks: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (13, 21, 7.5, 1.3, -38), (21, 14, 5.2, 1.0, -42),
+            (83, 46, 6.0, 1.1, -34), (11, 66, 5.8, 1.1, -36),
+            (63, 84, 5.0, 1.0, -32), (80, 72, 4.5, 0.9, -40),
+        ]
+        for (ex, ey, len, thick, deg) in sparks {
+            ctx.drawLayer { layer in
+                layer.translateBy(x: ex * sx, y: ey * sy)
+                layer.rotate(by: .degrees(deg))
+                var diamond = Path()
+                diamond.move(to: CGPoint(x: -len * 0.5, y: 0))
+                diamond.addLine(to: CGPoint(x: 0, y: -thick * 0.5))
+                diamond.addLine(to: CGPoint(x: len * 0.5, y: 0))
+                diamond.addLine(to: CGPoint(x: 0, y: thick * 0.5))
+                diamond.closeSubpath()
+                layer.fill(diamond, with: .linearGradient(
+                    Gradient(colors: [flameOrange, goldBright, lightningCore]),
+                    startPoint: CGPoint(x: -len * 0.5, y: 0), endPoint: CGPoint(x: len * 0.5, y: 0)
+                ))
+            }
+        }
+    }
+
+    private func drawWukongBurningEyes(in ctx: inout GraphicsContext, sx: CGFloat, sy: CGFloat, leftX: CGFloat, rightX: CGFloat, y: CGFloat, intense: Bool) {
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        let goldBright = Color(hex: 0xFFF29E)
+        let scarletBright = Color(hex: 0xFA2E24)
+
+        for (cx, flip) in [(leftX, CGFloat(1)), (rightX, CGFloat(-1))] {
+            let glowR: CGFloat = intense ? 5.2 : 4.2
+            let glow = CGRect(x: (cx - glowR) * sx, y: (y - 3.4) * sy, width: glowR * 2 * sx, height: 6.8 * sy)
+            ctx.fill(Path(ellipseIn: glow), with: .radialGradient(
+                Gradient(colors: [Color(hex: 0xFF6A00, opacity: intense ? 0.85 : 0.65), scarletBright.opacity(0.32), .clear]),
+                center: pt(cx, y), startRadius: 0.4, endRadius: glowR * sx
+            ))
+            var eye = Path()
+            eye.move(to: pt(cx - 2.6 * flip, y - 1.1))
+            eye.addQuadCurve(to: pt(cx + 2.4 * flip, y + 0.8), control: pt(cx + 0.3 * flip, y - 1.6))
+            eye.addQuadCurve(to: pt(cx - 2.6 * flip, y - 1.1), control: pt(cx - 0.3 * flip, y + 1.5))
+            eye.closeSubpath()
+            ctx.fill(eye, with: .linearGradient(
+                Gradient(colors: [goldBright, Color(hex: 0xFF9100), scarletBright]),
+                startPoint: pt(cx, y - 1), endPoint: pt(cx, y + 1.5)
+            ))
+            ctx.fill(Path(ellipseIn: CGRect(x: (cx - 0.8) * sx, y: (y - 0.7) * sy, width: 1.6 * sx, height: 1.4 * sy)),
+                     with: .color(Color(hex: 0xFFFFEE)))
+        }
     }
 
     // MARK: - 8. Zen Onsen Capybara — 佛系卡皮巴拉 (.capybara)
