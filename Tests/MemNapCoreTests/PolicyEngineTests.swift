@@ -96,6 +96,8 @@ struct MemNapTestRunner {
             ("3-sample median CPU ignores isolated Electron heartbeat so idle Feishu freezes cleanly", testHeartbeatSmoothingAllowsIdleFeishuFreeze),
             ("active background Agent is protected across 90s LLM thinking pauses via lastBusyAt", testBackgroundAgentProtectedDuringLLMPause),
             ("FreezeController auto-heals zombie-frozen child helpers if root PID resumes externally", testHalfFrozenChildAutoHealing),
+            ("ClickGeometry top-edge boundary and MenuBarTopologyMatcher shift-invariant bracket matching", testTopEdgeBoundaryAndMenuBarTopologyShiftInvariance),
+            ("FrozenMenuBarMetadata persists across restarts and stays backward-compatible with legacy JSON", testFrozenMenuBarMetadataPersistenceAndLegacyCompat),
         ]
 
         var passed = 0
@@ -721,5 +723,204 @@ struct MemNapTestRunner {
                    "half-frozen child helper MUST be auto-healed with SIGCONT when root resumes externally!")
         try expect(controller.currentRecords().isEmpty, "stale record must be pruned after auto-healing")
         try expect(store.loadFrozenState().records.isEmpty, "disk state must also be cleaned after auto-healing")
+    }
+
+    static func testTopEdgeBoundaryAndMenuBarTopologyShiftInvariance() throws {
+        // 1) Exact top screen edge (y == frame.maxY, Fitts's Law) MUST classify as `.menuBar`
+        let screen = ClickGeometry.ScreenMetrics(
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 81, width: 1440, height: 789)
+        )
+        try expect(
+            ClickGeometry.classifyZone(point: CGPoint(x: 950, y: 900.0), screens: [screen]) == .menuBar,
+            "clicking exact top pixel (y == frame.maxY) must classify as .menuBar"
+        )
+        try expect(
+            ClickGeometry.classifyZone(point: CGPoint(x: 950, y: 899.5), screens: [screen]) == .menuBar,
+            "clicking top 1px band must classify as .menuBar"
+        )
+
+        // 2) Full realistic menu bar before shift:
+        // [WhisPrompt(F)] [Antigravity] [Gemini(F)] [CyboPal] [WeChat(F)] [Clash] [ChatGPT] [Feishu(F)] [QQ(F)] [TextInput] [Siri]
+        let whis = FrozenAppRecord(
+            bundleId: "ai.whisprompt.desktop",
+            name: "WhisPrompt",
+            rootPid: 101,
+            rootStartTimeSec: 1,
+            frozenAt: 100,
+            footprintMB: 90,
+            members: [],
+            menuBar: FrozenMenuBarMetadata(
+                rects: [SavedMenuBarRect(x: 660, y: 0, width: 32, height: 36)],
+                leftNeighbors: [],
+                rightNeighbors: ["com.google.antigravity", "com.google.geminimacos"],
+                orderX: 676,
+                width: 32,
+                neighborAnchorX: ["com.google.antigravity": 714]
+            )
+        )
+        let gemini = FrozenAppRecord(
+            bundleId: "com.google.GeminiMacOS",
+            name: "Gemini",
+            rootPid: 102,
+            rootStartTimeSec: 1,
+            frozenAt: 100,
+            footprintMB: 225,
+            members: [],
+            menuBar: FrozenMenuBarMetadata(
+                rects: [SavedMenuBarRect(x: 738, y: 0, width: 32, height: 36)],
+                leftNeighbors: ["com.google.antigravity", "ai.whisprompt.desktop"],
+                rightNeighbors: ["one.cyto.cybopal", "com.tencent.xinwechat"],
+                orderX: 754,
+                width: 32,
+                neighborAnchorX: ["com.google.antigravity": 714, "one.cyto.cybopal": 785]
+            )
+        )
+        let wechat = FrozenAppRecord(
+            bundleId: "com.tencent.xinWeChat",
+            name: "微信",
+            rootPid: 103,
+            rootStartTimeSec: 1,
+            frozenAt: 100,
+            footprintMB: 1100,
+            members: [],
+            menuBar: FrozenMenuBarMetadata(
+                rects: [SavedMenuBarRect(x: 803, y: 0, width: 58, height: 36)],
+                leftNeighbors: ["one.cyto.cybopal", "com.google.geminimacos"],
+                rightNeighbors: ["io.github.clash-verge-rev.clash-verge-rev", "com.openai.chat"],
+                orderX: 832,
+                width: 58,
+                neighborAnchorX: ["one.cyto.cybopal": 785, "io.github.clash-verge-rev.clash-verge-rev": 877]
+            )
+        )
+        let feishu = FrozenAppRecord(
+            bundleId: "com.bytedance.macos.feishu",
+            name: "飞书",
+            rootPid: 104,
+            rootStartTimeSec: 1,
+            frozenAt: 100,
+            footprintMB: 2000,
+            members: [],
+            menuBar: FrozenMenuBarMetadata(
+                rects: [SavedMenuBarRect(x: 930, y: 0, width: 34, height: 36)],
+                leftNeighbors: ["com.openai.chat", "io.github.clash-verge-rev.clash-verge-rev"],
+                rightNeighbors: ["com.tencent.qq", "com.apple.textinputmenuagent", "com.apple.systemuiserver"],
+                orderX: 947,
+                width: 34,
+                neighborAnchorX: ["com.openai.chat": 913, "com.apple.textinputmenuagent": 1073]
+            )
+        )
+        let qq = FrozenAppRecord(
+            bundleId: "com.tencent.qq",
+            name: "QQ",
+            rootPid: 105,
+            rootStartTimeSec: 1,
+            frozenAt: 100,
+            footprintMB: 840,
+            members: [],
+            menuBar: FrozenMenuBarMetadata(
+                rects: [SavedMenuBarRect(x: 966, y: 0, width: 52, height: 36)],
+                leftNeighbors: ["com.bytedance.macos.feishu", "com.openai.chat"],
+                rightNeighbors: ["com.apple.textinputmenuagent", "com.apple.systemuiserver"],
+                orderX: 992,
+                width: 52,
+                neighborAnchorX: ["com.openai.chat": 913, "com.apple.textinputmenuagent": 1073]
+            )
+        )
+        let allFrozen = [whis, gemini, wechat, feishu, qq]
+
+        // Scenario A: Entire bar shifted LEFT by 150pt AND 2 brand-new system icons (Focus + ScreenRec) appeared between QQ and TextInput!
+        // Live gap for [Feishu(w=34), QQ(w=52)] is now [775, 871] (width 96: Feishu ~[775, 813), QQ ~[813, 871])
+        let leftA = [AwakeMenuBarNeighbor(bundleId: "com.openai.chat", minX: 751, maxX: 775)]
+        let rightA = [
+            AwakeMenuBarNeighbor(bundleId: "com.apple.menubaragent", minX: 871, maxX: 893),
+            AwakeMenuBarNeighbor(bundleId: "com.apple.screenrecording", minX: 896, maxX: 916),
+            AwakeMenuBarNeighbor(bundleId: "com.apple.textinputmenuagent", minX: 920, maxX: 966),
+        ]
+        try expect(
+            MenuBarTopologyMatcher.resolve(clickX: 792, clickY: 1, leftAwake: leftA, rightAwake: rightA, frozenRecords: allFrozen) == "com.bytedance.macos.feishu",
+            "left portion of 150pt-shifted [Feishu, QQ] gap must resolve to Feishu even with 2 new system icons inserted"
+        )
+        try expect(
+            MenuBarTopologyMatcher.resolve(clickX: 845, clickY: 14, leftAwake: leftA, rightAwake: rightA, frozenRecords: allFrozen) == "com.tencent.qq",
+            "right portion of 150pt-shifted [Feishu, QQ] gap must resolve to QQ even with 2 new system icons inserted"
+        )
+
+        // Scenario B: Single frozen app (Gemini) shifted left by 120pt
+        let leftB = [AwakeMenuBarNeighbor(bundleId: "com.google.antigravity", minX: 574, maxX: 614)]
+        let rightB = [AwakeMenuBarNeighbor(bundleId: "one.cyto.cybopal", minX: 653, maxX: 677)]
+        try expect(
+            MenuBarTopologyMatcher.resolve(clickX: 633, clickY: 12, leftAwake: leftB, rightAwake: rightB, frozenRecords: allFrozen) == "com.google.GeminiMacOS",
+            "single frozen app bracket must resolve cleanly across arbitrary 120pt shift"
+        )
+
+        // Scenario C: Leftmost frozen app on the bar (empty space to the left -> leftAwake is empty)
+        let rightC = [AwakeMenuBarNeighbor(bundleId: "com.google.antigravity", minX: 574, maxX: 614)]
+        try expect(
+            MenuBarTopologyMatcher.resolve(clickX: 556, clickY: 12, leftAwake: [], rightAwake: rightC, frozenRecords: allFrozen) == "ai.whisprompt.desktop",
+            "leftmost frozen app must resolve cleanly when empty menu bar sits to its left"
+        )
+
+        // Scenario D: Brand-new unknown icon replaced left neighbor; right anchor Clash shifted -80pt -> median shift fallback hits WeChat!
+        let leftD = [AwakeMenuBarNeighbor(bundleId: "com.brandnew.unknownapp", minX: 690, maxX: 716)]
+        let rightD = [AwakeMenuBarNeighbor(bundleId: "io.github.clash-verge-rev.clash-verge-rev", minX: 779, maxX: 815)] // midX 797 vs recorded 877 -> delta -80
+        try expect(
+            MenuBarTopologyMatcher.resolve(clickX: 750, clickY: 15, leftAwake: leftD, rightAwake: rightD, frozenRecords: allFrozen) == "com.tencent.xinWeChat",
+            "median anchor-shift fallback must hit WeChat when unknown app replaces one neighbor and bar shifts -80pt"
+        )
+    }
+
+    static func testFrozenMenuBarMetadataPersistenceAndLegacyCompat() throws {
+        // Legacy v1 JSON without `menuBar` must decode cleanly
+        let legacyJSON = """
+        {
+          "version": 1,
+          "updatedAt": 1795794232.0,
+          "records": [
+            {
+              "bundleId": "com.tencent.qq",
+              "name": "QQ",
+              "rootPid": 47874,
+              "rootStartTimeSec": 1795508816,
+              "frozenAt": 1795794077.0,
+              "footprintMB": 842.5,
+              "members": [{"pid": 47874, "startTimeSec": 1795508816}]
+            }
+          ]
+        }
+        """
+        let decodedLegacy = try JSONDecoder().decode(FrozenStateFile.self, from: Data(legacyJSON.utf8))
+        try expect(decodedLegacy.records.count == 1 && decodedLegacy.records[0].menuBar == nil,
+                   "legacy frozen-state.json without menuBar must decode cleanly")
+
+        // New record WITH menuBar metadata must round-trip through ConfigStore atomically
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memnap-menubar-meta-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let store = ConfigStore(baseDirectory: tmpDir)
+        let meta = FrozenMenuBarMetadata(
+            rects: [SavedMenuBarRect(x: 930, y: 0, width: 34, height: 36)],
+            leftNeighbors: ["com.openai.chat"],
+            rightNeighbors: ["com.tencent.qq", "com.apple.textinputmenuagent"],
+            orderX: 947,
+            width: 34,
+            neighborAnchorX: ["com.openai.chat": 913]
+        )
+        let rec = FrozenAppRecord(
+            bundleId: "com.bytedance.macos.feishu",
+            name: "飞书",
+            rootPid: 3421,
+            rootStartTimeSec: 1795766812,
+            frozenAt: 1795794162,
+            footprintMB: 2002.2,
+            members: [FrozenPidEntry(pid: 3421, startTimeSec: 1795766812)],
+            menuBar: meta
+        )
+        store.saveFrozenState([rec], now: 1795794200)
+        let reloaded = store.loadFrozenState()
+        try expect(reloaded.records.count == 1 && reloaded.records[0].menuBar == meta,
+                   "FrozenMenuBarMetadata must persist cleanly across MemNap restarts")
     }
 }

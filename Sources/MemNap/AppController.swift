@@ -97,12 +97,18 @@ public final class AppController: ObservableObject {
         requireACPower: false,
         residualSleepDisabledDetected: false
     ) {
-        didSet { PetWindowController.shared.syncRenderState(from: self) }
+        didSet {
+            PetWindowController.shared.syncRenderState(from: self)
+            StatusBarController.shared.syncLabel(from: self)
+        }
     }
     @Published public var openLidKeepAwake: Bool = false
     @Published public var config: MemNapConfig
     @Published public var alerts: [SentinelAlert] = [] {
-        didSet { PetWindowController.shared.syncRenderState(from: self) }
+        didSet {
+            PetWindowController.shared.syncRenderState(from: self)
+            StatusBarController.shared.syncLabel(from: self)
+        }
     }
     @Published public var latestPetPopup: PetPopupEvent?
     @Published public var selectedSettingsTab: SettingsTab = .general
@@ -176,6 +182,7 @@ public final class AppController: ObservableObject {
         }
         saveConfig()
         PetWindowController.shared.syncRenderState(from: self)
+        StatusBarController.shared.syncAppearance(from: self)
         pushPetPopup(
             kind: .info,
             title: "已切换风格 → \(theme.displayName)",
@@ -192,6 +199,7 @@ public final class AppController: ObservableObject {
         }
         saveConfig()
         PetWindowController.shared.syncRenderState(from: self)
+        StatusBarController.shared.syncAppearance(from: self)
         pushPetPopup(kind: .info, title: "已切换桌宠形象 → \(persona.displayName)", detail: persona.subtitle)
     }
 
@@ -239,23 +247,26 @@ public final class AppController: ObservableObject {
             return
         }
         let freezeRef = self.freezeController
+        let allAppsSnapshot = self.apps
         samplerQueue.async { [weak self] in
             let now = Date().timeIntervalSince1970
-            var frozenRects: [(bundleId: String, rects: [CGRect])] = []
+            var frozenCount = 0
             for app in candidates {
-                let rects = ClickToThawMonitor.captureMenuBarItemRects(for: app)
-                if freezeRef.freeze(app: app, now: now) {
-                    frozenRects.append((app.bundleId, rects))
+                let existingFrozen = freezeRef.currentRecords()
+                let meta = ClickToThawMonitor.captureMenuBarMetadata(
+                    for: app,
+                    allApps: allAppsSnapshot,
+                    existingFrozen: existingFrozen
+                )
+                if freezeRef.freeze(app: app, menuBar: meta, now: now) {
+                    frozenCount += 1
                 }
             }
+            let count = frozenCount
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                for item in frozenRects {
-                    self.clickToThawMonitor.storeMenuBarItemRects(item.rects, for: item.bundleId)
-                }
                 self.frozenRecords = self.freezeController.currentRecords()
                 PetWindowController.shared.syncRenderState(from: self)
-                let count = frozenRects.count
                 self.lastStatusMessage = count > 0 ? "已立即冻结 \(count) 个闲置应用" : "暂无可立即冻结的安静后台应用"
                 if count > 0 { self.pollNow() }
             }
@@ -296,7 +307,6 @@ public final class AppController: ObservableObject {
         saveConfig()
         if tier != .freeze && freezeController.isFrozen(bundleId: bundleId) {
             _ = freezeController.thaw(bundleId: bundleId)
-            clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
             frozenRecords = freezeController.currentRecords()
         }
     }
@@ -351,25 +361,29 @@ public final class AppController: ObservableObject {
         saveConfig()
         if !config.enabled {
             let count = freezeController.thawAll()
-            clickToThawMonitor.clearAllMenuBarItemRects()
             frozenRecords = freezeController.currentRecords()
             lastStatusMessage = count > 0 ? "已暂停自动管理，并唤醒 \(count) 个已冻结应用" : "已暂停自动管理"
         } else {
             policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
             lastStatusMessage = "已恢复自动管理"
         }
+        StatusBarController.shared.syncLabel(from: self)
     }
 
     public func freezeNow(app: AppSnapshot) {
         guard !app.isProtectedSystemApp, !app.isFrontmost else { return }
         let freezeRef = self.freezeController
+        let allAppsSnapshot = self.apps
         samplerQueue.async { [weak self] in
             let now = Date().timeIntervalSince1970
-            let rects = ClickToThawMonitor.captureMenuBarItemRects(for: app)
-            guard freezeRef.freeze(app: app, now: now) else { return }
+            let meta = ClickToThawMonitor.captureMenuBarMetadata(
+                for: app,
+                allApps: allAppsSnapshot,
+                existingFrozen: freezeRef.currentRecords()
+            )
+            guard freezeRef.freeze(app: app, menuBar: meta, now: now) else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.clickToThawMonitor.storeMenuBarItemRects(rects, for: app.bundleId)
                 self.frozenRecords = self.freezeController.currentRecords()
                 PetWindowController.shared.syncRenderState(from: self)
                 self.lastStatusMessage = "已冻结 \(app.name)（切回窗口将自动瞬时唤醒）"
@@ -385,7 +399,6 @@ public final class AppController: ObservableObject {
             thawed = freezeController.thawStoppedMembers(of: app)
         }
         if thawed {
-            clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
             policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
             frozenRecords = freezeController.currentRecords()
             pollNow()
@@ -394,7 +407,6 @@ public final class AppController: ObservableObject {
 
     public func thawAll() {
         let count = freezeController.thawAll()
-        clickToThawMonitor.clearAllMenuBarItemRects()
         policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
         lastStatusMessage = count > 0 ? "已一键唤醒全部 \(count) 个冻结应用" : "当前没有已冻结应用"
@@ -404,7 +416,6 @@ public final class AppController: ObservableObject {
     /// Instant thaw + front activation when user clicks a frozen app's cached top menu bar tray icon.
     public func thawAndActivateIfFrozen(bundleId: String, reopenWindow: Bool = false) {
         guard let rec = freezeController.thawRecord(bundleId: bundleId) else { return }
-        clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
         activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
@@ -414,7 +425,6 @@ public final class AppController: ObservableObject {
     @discardableResult
     public func thawAndActivateIfFrozen(anyPid: Int32, reopenWindow: Bool = false) -> Bool {
         guard let rec = freezeController.thaw(anyPid: anyPid) else { return false }
-        clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
         activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
@@ -425,7 +435,6 @@ public final class AppController: ObservableObject {
     @discardableResult
     public func thawAndActivateIfFrozen(matchingTitle title: String?, appURL: URL?, reopenWindow: Bool = false) -> Bool {
         guard let rec = freezeController.thaw(matchingTitle: title, appURL: appURL) else { return false }
-        clickToThawMonitor.clearMenuBarItemRects(for: rec.bundleId)
         policyEngine.markActivated(bundleId: rec.bundleId, now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
         activateThawedApp(rootPid: rec.rootPid, reopenWindow: reopenWindow)
@@ -452,7 +461,6 @@ public final class AppController: ObservableObject {
     public func thawAllForPendingDockActivation() {
         guard freezeController.hasFrozenRecords() else { return }
         _ = freezeController.thawAll()
-        clickToThawMonitor.clearAllMenuBarItemRects()
         policyEngine.resetIdleTimers(now: Date().timeIntervalSince1970)
         frozenRecords = freezeController.currentRecords()
     }
@@ -466,7 +474,6 @@ public final class AppController: ObservableObject {
         policyEngine.delayApp(bundleId: bundleId, by: Double(minutes * 60), now: Date().timeIntervalSince1970)
         if freezeController.isFrozen(bundleId: bundleId) {
             _ = freezeController.thaw(bundleId: bundleId)
-            clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
             frozenRecords = freezeController.currentRecords()
         }
         lastStatusMessage = "已暂缓该应用 \(minutes) 分钟内不自动处理"
@@ -667,6 +674,7 @@ public final class AppController: ObservableObject {
         }
         self.frozenRecords = freezeController.currentRecords()
         PetWindowController.shared.syncRenderState(from: self)
+        StatusBarController.shared.syncLabel(from: self)
     }
 
     private func handlePolicyAction(_ action: PolicyAction, apps: [AppSnapshot], now: TimeInterval) {
@@ -674,9 +682,14 @@ public final class AppController: ObservableObject {
         case let .freeze(bundleId, name, _):
             if let app = apps.first(where: { $0.bundleId.caseInsensitiveCompare(bundleId) == .orderedSame }) {
                 let freezeRef = self.freezeController
+                let allAppsSnapshot = apps
                 samplerQueue.async { [weak self] in
-                    let rects = ClickToThawMonitor.captureMenuBarItemRects(for: app)
-                    let frozen = freezeRef.freeze(app: app, now: now)
+                    let meta = ClickToThawMonitor.captureMenuBarMetadata(
+                        for: app,
+                        allApps: allAppsSnapshot,
+                        existingFrozen: freezeRef.currentRecords()
+                    )
+                    let frozen = freezeRef.freeze(app: app, menuBar: meta, now: now)
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         if !frozen {
@@ -689,11 +702,9 @@ public final class AppController: ObservableObject {
                             || self.config.policy(for: app.bundleId) != .freeze
                             || self.policyEngine.isDelayed(bundleId: app.bundleId) {
                             _ = self.freezeController.thaw(bundleId: app.bundleId)
-                            self.clickToThawMonitor.clearMenuBarItemRects(for: app.bundleId)
                             self.frozenRecords = self.freezeController.currentRecords()
                             return
                         }
-                        self.clickToThawMonitor.storeMenuBarItemRects(rects, for: app.bundleId)
                         self.frozenRecords = self.freezeController.currentRecords()
                         PetWindowController.shared.syncRenderState(from: self)
                         self.pushPetPopup(kind: .freeze, title: "已冻结后台闲置：\(name)", detail: "切回窗口将毫秒级自动唤醒")
@@ -782,7 +793,6 @@ public final class AppController: ObservableObject {
                 guard let self else { return }
                 let thawed = self.freezeController.thaw(rootPid: pid)
                 if let bundleId {
-                    self.clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
                     self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
                 }
                 if thawed {
@@ -805,7 +815,6 @@ public final class AppController: ObservableObject {
                 guard let self else { return }
                 if self.freezeController.thaw(rootPid: pid) {
                     if let bundleId {
-                        self.clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
                         self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
                     }
                     self.frozenRecords = self.freezeController.currentRecords()
@@ -823,7 +832,6 @@ public final class AppController: ObservableObject {
                 guard let self else { return }
                 if self.freezeController.thaw(rootPid: pid) {
                     if let bundleId {
-                        self.clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
                         self.policyEngine.markActivated(bundleId: bundleId, now: Date().timeIntervalSince1970)
                     }
                     self.frozenRecords = self.freezeController.currentRecords()
@@ -842,7 +850,6 @@ public final class AppController: ObservableObject {
                 guard let self else { return }
                 if !self.clamshellStatus.active {
                     _ = self.freezeController.thawAll()
-                    self.clickToThawMonitor.clearAllMenuBarItemRects()
                     self.frozenRecords = self.freezeController.currentRecords()
                 }
             }
@@ -858,7 +865,6 @@ public final class AppController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 _ = self.freezeController.thawAll()
-                self.clickToThawMonitor.clearAllMenuBarItemRects()
                 self.clamshellController.disableAll()
                 self.frozenRecords = self.freezeController.currentRecords()
             }
@@ -918,7 +924,6 @@ public final class AppController: ObservableObject {
                   let bundleId = app.bundleIdentifier else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.clickToThawMonitor.clearMenuBarItemRects(for: bundleId)
                 if self.freezeController.thaw(bundleId: bundleId) {
                     self.frozenRecords = self.freezeController.currentRecords()
                 }

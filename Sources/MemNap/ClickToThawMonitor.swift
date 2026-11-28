@@ -13,11 +13,7 @@ import MemNapCore
 @MainActor
 final class ClickToThawMonitor {
     private var globalMouseMonitor: Any?
-    private var screenParamsObserver: NSObjectProtocol?
     private weak var controller: AppController?
-    /// Menu bar tray icon frames captured OFF the main thread right before freezing an app (while still awake!),
-    /// used only as a surgical single-target fallback if live AX stalls on a SIGSTOP'd tray icon.
-    private var frozenMenuBarRects: [String: [CGRect]] = [:]
 
     private static let launcherOwners: Set<String> = [
         "spotlight", "聚焦搜索", "raycast", "alfred", "launchpad", "启动台"
@@ -42,15 +38,6 @@ final class ClickToThawMonitor {
                 self?.handleGlobalMouseDown(at: clickPoint, isLeftClick: isLeftClick)
             }
         }
-        screenParamsObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.frozenMenuBarRects.removeAll()
-            }
-        }
     }
 
     func stop() {
@@ -58,30 +45,133 @@ final class ClickToThawMonitor {
             NSEvent.removeMonitor(monitor)
             globalMouseMonitor = nil
         }
-        if let obs = screenParamsObserver {
-            NotificationCenter.default.removeObserver(obs)
-            screenParamsObserver = nil
-        }
-        frozenMenuBarRects.removeAll()
     }
 
-    /// Off-main-thread snapshot of an app's top menu bar tray icon rects right BEFORE `SIGSTOP`.
-    /// Universal across all multi-process apps: skips obvious non-tray helpers (Renderer/GPU/Crashpad/etc.)
-    /// and scans ALL remaining helpers (not just top 3 by RAM!) with explicit 35ms timeout on every AX element.
-    nonisolated static func captureMenuBarItemRects(for app: AppSnapshot) -> [CGRect] {
-        guard AXIsProcessTrusted() else { return [] }
-        var rects: [CGRect] = []
-        var pidsToCheck: [Int32] = [app.rootPid]
+    /// Off-main-thread snapshot of an app's top menu bar tray icon rects + 1D neighbor topology right BEFORE `SIGSTOP`.
+    /// Universal across all multi-process apps: skips non-tray workers (Renderer/GPU/Crashpad/etc.), spans full top
+    /// menu bar height (`y = 0`, no 2px Fitts's Law dead band), and records surrounding menu bar bundleIds so clicks
+    /// still match 100% accurately even when system/app icons later shift the bar sideways by arbitrary distances!
+    nonisolated static func captureMenuBarMetadata(
+        for app: AppSnapshot,
+        allApps: [AppSnapshot],
+        existingFrozen: [FrozenAppRecord]
+    ) -> FrozenMenuBarMetadata? {
+        guard AXIsProcessTrusted() else { return nil }
+        let ownRects = readExtrasMenuBarRects(for: app)
+        guard !ownRects.isEmpty else { return nil }
 
+        let targetKey = app.bundleId.lowercased()
+        let primaryRect = ownRects.max(by: { $0.width < $1.width }) ?? ownRects[0]
+        let targetMidX = primaryRect.midX
+
+        // Gather 1D menu bar layout from awake apps + already-frozen records + nearby system menu bar agents
+        struct BarSlot {
+            let bundleId: String
+            let minX: Double
+            let maxX: Double
+            var midX: Double { (minX + maxX) * 0.5 }
+        }
+
+        var slots: [BarSlot] = []
+        let frozenKeys = Set(existingFrozen.map { $0.bundleId.lowercased() })
+
+        // 1) Already-frozen apps (read from persisted metadata — zero AX calls to SIGSTOP'd processes!)
+        for rec in existingFrozen {
+            let key = rec.bundleId.lowercased()
+            guard key != targetKey, let meta = rec.menuBar, let r = meta.rects.first else { continue }
+            slots.append(BarSlot(bundleId: key, minX: r.minX, maxX: r.maxX))
+        }
+
+        // 2) Awake running apps (skip frozen apps so we never wait on SIGSTOP timeouts)
+        var seenAwakePids: Set<Int32> = []
+        for other in allApps {
+            let key = other.bundleId.lowercased()
+            if key == targetKey || frozenKeys.contains(key) || other.isFrozen { continue }
+            seenAwakePids.insert(other.rootPid)
+            for r in readExtrasMenuBarRects(for: other) {
+                slots.append(BarSlot(bundleId: key, minX: r.minX, maxX: r.maxX))
+            }
+        }
+        // Include MemNap itself as a stable awake anchor
+        let selfPid = ProcessInfo.processInfo.processIdentifier
+        if !seenAwakePids.contains(selfPid), let selfBid = Bundle.main.bundleIdentifier?.lowercased() {
+            for r in readExtrasMenuBarRects(pids: [selfPid]) {
+                slots.append(BarSlot(bundleId: selfBid, minX: r.minX, maxX: r.maxX))
+            }
+        }
+
+        // 3) Lightweight probe immediately left & right of this icon to pick up system agents
+        //    (TextInputMenuAgent, MenuBarAgent, SystemUIServer, ControlCenter, etc.)
+        let probeY = max(10.0, min(18.0, primaryRect.height * 0.45))
+        let nearbyLeft = probeAwakeNeighborsNonisolated(
+            startX: primaryRect.minX - 10.0,
+            y: probeY,
+            step: -20.0,
+            maxDistance: 160.0,
+            maxItems: 4
+        )
+        let nearbyRight = probeAwakeNeighborsNonisolated(
+            startX: primaryRect.maxX + 10.0,
+            y: probeY,
+            step: 20.0,
+            maxDistance: 180.0,
+            maxItems: 4
+        )
+        for n in nearbyLeft + nearbyRight where n.bundleId != targetKey {
+            slots.append(BarSlot(bundleId: n.bundleId, minX: n.minX, maxX: n.maxX))
+        }
+
+        // Sort all slots left-to-right and deduplicate by bundleId keeping the slot closest to targetMidX
+        var leftBest: [String: BarSlot] = [:]
+        var rightBest: [String: BarSlot] = [:]
+        for s in slots where s.bundleId != targetKey {
+            if s.maxX <= primaryRect.minX + 4.0 {
+                if let prev = leftBest[s.bundleId] {
+                    if s.midX > prev.midX { leftBest[s.bundleId] = s }
+                } else {
+                    leftBest[s.bundleId] = s
+                }
+            } else if s.minX >= primaryRect.maxX - 4.0 {
+                if let prev = rightBest[s.bundleId] {
+                    if s.midX < prev.midX { rightBest[s.bundleId] = s }
+                } else {
+                    rightBest[s.bundleId] = s
+                }
+            }
+        }
+
+        let sortedLeft = leftBest.values.sorted { $0.midX > $1.midX }.prefix(5)   // closest first
+        let sortedRight = rightBest.values.sorted { $0.midX < $1.midX }.prefix(5) // closest first
+
+        var anchorX: [String: Double] = [:]
+        for s in sortedLeft { anchorX[s.bundleId] = s.midX }
+        for s in sortedRight { anchorX[s.bundleId] = s.midX }
+
+        return FrozenMenuBarMetadata(
+            rects: ownRects,
+            leftNeighbors: sortedLeft.map(\.bundleId),
+            rightNeighbors: sortedRight.map(\.bundleId),
+            orderX: targetMidX,
+            width: primaryRect.width,
+            neighborAnchorX: anchorX
+        )
+    }
+
+    private nonisolated static func readExtrasMenuBarRects(for app: AppSnapshot) -> [SavedMenuBarRect] {
+        var pidsToCheck: [Int32] = [app.rootPid]
         let nonRoot = app.members.filter { $0.pid != app.rootPid }
         let primaryHelpers = nonRoot.filter { !isNonTrayWorker($0.name) }
         for m in primaryHelpers.prefix(16) {
             pidsToCheck.append(m.pid)
         }
+        return readExtrasMenuBarRects(pids: pidsToCheck)
+    }
 
-        for pid in pidsToCheck {
+    private nonisolated static func readExtrasMenuBarRects(pids: [Int32]) -> [SavedMenuBarRect] {
+        var rects: [SavedMenuBarRect] = []
+        for pid in pids {
             let appEl = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appEl, 0.035)
+            AXUIElementSetMessagingTimeout(appEl, 0.03)
             var extrasVal: AnyObject?
             guard AXUIElementCopyAttributeValue(appEl, "AXExtrasMenuBar" as CFString, &extrasVal) == .success,
                   let extrasObj = extrasVal,
@@ -89,14 +179,14 @@ final class ClickToThawMonitor {
                 continue
             }
             let extras = unsafeDowncast(extrasObj, to: AXUIElement.self)
-            AXUIElementSetMessagingTimeout(extras, 0.035)
+            AXUIElementSetMessagingTimeout(extras, 0.03)
             var kidsVal: AnyObject?
             guard AXUIElementCopyAttributeValue(extras, kAXChildrenAttribute as CFString, &kidsVal) == .success,
                   let kids = kidsVal as? [AXUIElement] else {
                 continue
             }
             for item in kids.prefix(6) {
-                AXUIElementSetMessagingTimeout(item, 0.035)
+                AXUIElementSetMessagingTimeout(item, 0.03)
                 var posVal: AnyObject?; var szVal: AnyObject?
                 guard AXUIElementCopyAttributeValue(item, kAXPositionAttribute as CFString, &posVal) == .success,
                       AXUIElementCopyAttributeValue(item, kAXSizeAttribute as CFString, &szVal) == .success,
@@ -109,12 +199,88 @@ final class ClickToThawMonitor {
                 AXValueGetValue(unsafeDowncast(pv, to: AXValue.self), .cgPoint, &pt)
                 AXValueGetValue(unsafeDowncast(sv, to: AXValue.self), .cgSize, &sz)
                 if sz.width > 4 && sz.height > 4 {
-                    // Tight 1pt tolerance avoids overlapping adjacent menu bar items; multi-monitor safe Y bounds
-                    rects.append(CGRect(x: pt.x - 1, y: pt.y - 1, width: sz.width + 2, height: max(28, sz.height + 2)))
+                    // Start at y = 0 so Fitts's Law clicks at the very top 0..2px of the screen always hit!
+                    let fullHeight = max(36.0, Double(pt.y + sz.height) + 6.0)
+                    rects.append(SavedMenuBarRect(
+                        x: Double(pt.x) - 1.0,
+                        y: 0.0,
+                        width: Double(sz.width) + 2.0,
+                        height: fullHeight
+                    ))
                 }
             }
         }
         return rects
+    }
+
+    private nonisolated static func probeAwakeNeighborsNonisolated(
+        startX: Double,
+        y: Double,
+        step: Double,
+        maxDistance: Double,
+        maxItems: Int
+    ) -> [AwakeMenuBarNeighbor] {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.035)
+        var results: [AwakeMenuBarNeighbor] = []
+        var seenKeys: Set<String> = []
+        var x = startX
+        var traveled = 0.0
+        var emptyHits = 0
+
+        while traveled <= maxDistance && results.count < maxItems {
+            var elem: AXUIElement?
+            let err = AXUIElementCopyElementAtPosition(sys, Float(x), Float(y), &elem)
+            if err == .success, let el = elem {
+                AXUIElementSetMessagingTimeout(el, 0.035)
+                var roleVal: AnyObject?
+                _ = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleVal)
+                let role = roleVal as? String ?? ""
+
+                if role == "AXMenuBar" {
+                    // Empty menu bar background — if stepping left and we've hit wide empty bar, stop early
+                    emptyHits += 1
+                    if step < 0 && emptyHits >= 2 { break }
+                    x += step
+                    traveled += abs(step)
+                    continue
+                }
+
+                var pid: pid_t = 0
+                AXUIElementGetPid(el, &pid)
+                var posVal: AnyObject?; var szVal: AnyObject?
+                if pid > 0,
+                   AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &posVal) == .success,
+                   AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &szVal) == .success,
+                   let pv = posVal, let sv = szVal,
+                   CFGetTypeID(pv) == AXValueGetTypeID(),
+                   CFGetTypeID(sv) == AXValueGetTypeID() {
+                    var pt = CGPoint.zero; var sz = CGSize.zero
+                    AXValueGetValue(unsafeDowncast(pv, to: AXValue.self), .cgPoint, &pt)
+                    AXValueGetValue(unsafeDowncast(sv, to: AXValue.self), .cgSize, &sz)
+                    if sz.width > 4 && sz.width < 400 {
+                        let bid = (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid:\(pid)").lowercased()
+                        if !seenKeys.contains(bid) {
+                            seenKeys.insert(bid)
+                            results.append(AwakeMenuBarNeighbor(
+                                bundleId: bid,
+                                minX: Double(pt.x),
+                                maxX: Double(pt.x + sz.width)
+                            ))
+                        }
+                        // Jump cleanly past this item's frame so we don't re-probe the same wide icon
+                        let nextX = (step < 0) ? (Double(pt.x) - 8.0) : (Double(pt.x + sz.width) + 8.0)
+                        let advance = abs(nextX - x)
+                        traveled += max(abs(step), advance)
+                        x = (step < 0) ? min(x + step, nextX) : max(x + step, nextX)
+                        continue
+                    }
+                }
+            }
+            x += step
+            traveled += abs(step)
+        }
+        return results
     }
 
     private nonisolated static func isNonTrayWorker(_ name: String) -> Bool {
@@ -122,23 +288,6 @@ final class ClickToThawMonitor {
         return low.contains("renderer") || low.contains("(gpu)") || low.contains("gpu process")
             || low.contains("crashpad") || low.contains("(plugin)") || low.contains("(utility)")
             || low.contains("network") || low.contains("storage")
-    }
-
-    func storeMenuBarItemRects(_ rects: [CGRect], for bundleId: String) {
-        let key = bundleId.lowercased()
-        if rects.isEmpty {
-            frozenMenuBarRects.removeValue(forKey: key)
-        } else {
-            frozenMenuBarRects[key] = rects
-        }
-    }
-
-    func clearMenuBarItemRects(for bundleId: String) {
-        frozenMenuBarRects.removeValue(forKey: bundleId.lowercased())
-    }
-
-    func clearAllMenuBarItemRects() {
-        frozenMenuBarRects.removeAll()
     }
 
     private func handleGlobalMouseDown(at mouse: CGPoint, isLeftClick: Bool) {
@@ -260,10 +409,8 @@ final class ClickToThawMonitor {
     }
 
     private func handleMenuBarClick(at cgPoint: CGPoint, selfPid: Int32, controller: AppController) {
-        let activeFrozenKeys = Set(controller.frozenRecords.map { $0.bundleId.lowercased() })
-
-        // Step A: Probe live AX FIRST (<1ms for awake apps!).
-        // If user clicked an AWAKE status icon (e.g. Wi-Fi, Clash, or shifted icon), we MUST NOT wake a frozen app!
+        // Step A: Probe live AX FIRST (<1ms for awake apps & empty menu bar space!).
+        // If user clicked an AWAKE status icon (e.g. Wi-Fi, Clash, Focus) or empty bar, NEVER wake a frozen app!
         let sys = makeFastSystemWideAX()
         var elem: AXUIElement?
         let err = AXUIElementCopyElementAtPosition(sys, Float(cgPoint.x), Float(cgPoint.y), &elem)
@@ -276,7 +423,6 @@ final class ClickToThawMonitor {
                 if controller.thawAndActivateIfFrozen(anyPid: pid, reopenWindow: true) {
                     return
                 }
-                // Live responsive app owns this tray icon; double-check exact title/URL only if owned by SystemUIServer/ControlCenter
                 let ownerApp = NSRunningApplication(processIdentifier: pid)
                 let ownerBid = ownerApp?.bundleIdentifier?.lowercased() ?? ""
                 if !ownerBid.isEmpty && ownerBid != "com.apple.systemuiserver" && ownerBid != "com.apple.controlcenter" {
@@ -290,32 +436,33 @@ final class ClickToThawMonitor {
             return
         }
 
-        // Step B: Live AX did not resolve an awake item (typical when clicking a SIGSTOP'd tray icon!).
-        // Match ONLY the SINGLE closest cached rect: exact rect hit on any non-success error, plus tiny <=14pt drift on `.cannotComplete`.
-        let exactHit = closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 0)
-        let driftHit = (err == .cannotComplete)
-            ? closestCachedMenuBarBundle(to: cgPoint, activeFrozenKeys: activeFrozenKeys, maxDriftX: 14)
-            : nil
-        if let bestKey = exactHit ?? driftHit {
-            controller.thawAndActivateIfFrozen(bundleId: bestKey, reopenWindow: true)
-        }
-    }
+        // Step B: Live AX failed (e.g. -25204 `.cannotComplete` or -25201 `.illegalArgument` on a SIGSTOP'd tray icon!).
+        // Probe immediate awake left/right neighbors and resolve via shift-invariant 1D neighbor-bracket topology!
+        let probeY = max(10.0, min(18.0, Double(cgPoint.y)))
+        let leftAwake = Self.probeAwakeNeighborsNonisolated(
+            startX: Double(cgPoint.x) - 14.0,
+            y: probeY,
+            step: -20.0,
+            maxDistance: 240.0,
+            maxItems: 3
+        )
+        let rightAwake = Self.probeAwakeNeighborsNonisolated(
+            startX: Double(cgPoint.x) + 14.0,
+            y: probeY,
+            step: 20.0,
+            maxDistance: 240.0,
+            maxItems: 3
+        )
 
-    private func closestCachedMenuBarBundle(to point: CGPoint, activeFrozenKeys: Set<String>, maxDriftX: CGFloat) -> String? {
-        var bestKey: String?
-        var bestDist = CGFloat.greatestFiniteMagnitude
-        for (bundleKey, rects) in frozenMenuBarRects where activeFrozenKeys.contains(bundleKey) {
-            for r in rects {
-                let expanded = r.insetBy(dx: -maxDriftX, dy: 0)
-                guard expanded.contains(point) else { continue }
-                let dist = abs(point.x - r.midX)
-                if dist < bestDist {
-                    bestDist = dist
-                    bestKey = bundleKey
-                }
-            }
+        if let matchedBundle = MenuBarTopologyMatcher.resolve(
+            clickX: Double(cgPoint.x),
+            clickY: Double(cgPoint.y),
+            leftAwake: leftAwake,
+            rightAwake: rightAwake,
+            frozenRecords: controller.frozenRecords
+        ) {
+            controller.thawAndActivateIfFrozen(bundleId: matchedBundle, reopenWindow: true)
         }
-        return bestKey
     }
 
     private func handleLauncherClick(at cgPoint: CGPoint, controller: AppController) {

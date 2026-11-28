@@ -505,6 +505,57 @@ public struct FrozenPidEntry: Codable, Sendable, Equatable {
     }
 }
 
+public struct SavedMenuBarRect: Codable, Sendable, Equatable {
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public var minX: Double { x }
+    public var maxX: Double { x + width }
+    public var midX: Double { x + width * 0.5 }
+}
+
+/// Persisted top menu bar geometry & 1D neighbor topology captured right before freezing an app.
+/// Enables shift-invariant click-to-thaw even when system icons (Focus, VPN, Screen Recording, badges)
+/// push the entire menu bar sideways by arbitrary distances, and survives across MemNap restarts.
+public struct FrozenMenuBarMetadata: Codable, Sendable, Equatable {
+    public let rects: [SavedMenuBarRect]
+    /// Lowercased bundleIds of nearest menu bar items immediately to the LEFT (closest first).
+    public let leftNeighbors: [String]
+    /// Lowercased bundleIds of nearest menu bar items immediately to the RIGHT (closest first).
+    public let rightNeighbors: [String]
+    /// Recorded center X of this app's tray icon (used to order consecutive frozen apps left-to-right).
+    public let orderX: Double
+    /// Recorded width of this app's tray icon (used to proportionally split multi-app frozen gaps).
+    public let width: Double
+    /// Recorded center X of neighboring menu bar items keyed by lowercased bundleId (for shift-delta fallback).
+    public let neighborAnchorX: [String: Double]
+
+    public init(
+        rects: [SavedMenuBarRect],
+        leftNeighbors: [String] = [],
+        rightNeighbors: [String] = [],
+        orderX: Double,
+        width: Double,
+        neighborAnchorX: [String: Double] = [:]
+    ) {
+        self.rects = rects
+        self.leftNeighbors = leftNeighbors
+        self.rightNeighbors = rightNeighbors
+        self.orderX = orderX
+        self.width = width
+        self.neighborAnchorX = neighborAnchorX
+    }
+}
+
 public struct FrozenAppRecord: Codable, Sendable, Equatable {
     public let bundleId: String
     public let name: String
@@ -513,6 +564,7 @@ public struct FrozenAppRecord: Codable, Sendable, Equatable {
     public let frozenAt: TimeInterval
     public let footprintMB: Double
     public let members: [FrozenPidEntry]
+    public let menuBar: FrozenMenuBarMetadata?
 
     public init(
         bundleId: String,
@@ -521,7 +573,8 @@ public struct FrozenAppRecord: Codable, Sendable, Equatable {
         rootStartTimeSec: Int64,
         frozenAt: TimeInterval,
         footprintMB: Double,
-        members: [FrozenPidEntry]
+        members: [FrozenPidEntry],
+        menuBar: FrozenMenuBarMetadata? = nil
     ) {
         self.bundleId = bundleId
         self.name = name
@@ -530,6 +583,7 @@ public struct FrozenAppRecord: Codable, Sendable, Equatable {
         self.frozenAt = frozenAt
         self.footprintMB = footprintMB
         self.members = members
+        self.menuBar = menuBar
     }
 }
 

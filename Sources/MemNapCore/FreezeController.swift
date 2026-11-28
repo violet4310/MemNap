@@ -33,7 +33,11 @@ public final class FreezeController: @unchecked Sendable {
 
     /// Freeze an entire app process tree atomically: children first, root last. Rolls back on failure.
     @discardableResult
-    public func freeze(app: AppSnapshot, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+    public func freeze(
+        app: AppSnapshot,
+        menuBar: FrozenMenuBarMetadata? = nil,
+        now: TimeInterval = Date().timeIntervalSince1970
+    ) -> Bool {
         guard !app.isProtectedSystemApp, !app.isFrontmost else { return false }
         let key = app.bundleId.lowercased()
         let selfPid = ProcessInfo.processInfo.processIdentifier
@@ -87,7 +91,8 @@ public final class FreezeController: @unchecked Sendable {
             rootStartTimeSec: app.rootStartTimeSec,
             frozenAt: now,
             footprintMB: app.totalFootprintMB,
-            members: stopped
+            members: stopped,
+            menuBar: menuBar
         )
 
         lock.lock()

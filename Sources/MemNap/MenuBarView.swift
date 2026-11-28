@@ -2,49 +2,6 @@ import AppKit
 import MemNapCore
 import SwiftUI
 
-struct MenuBarLabelView: View {
-    @ObservedObject var controller: AppController
-
-    private var iconName: String {
-        if controller.clamshellStatus.residualSleepDisabledDetected {
-            return "exclamationmark.triangle.fill"
-        }
-        if controller.clamshellStatus.active {
-            return "moon.zzz.fill"
-        }
-        if !controller.config.enabled {
-            return "pause.circle"
-        }
-        if !controller.alerts.isEmpty {
-            return "exclamationmark.circle.fill"
-        }
-        return "sparkles"
-    }
-
-    private var labelText: String {
-        if !controller.config.enabled {
-            return "暂停"
-        }
-        let swap = controller.system.swapUsedGB
-        if swap >= 0.05 {
-            return String(format: "%.1fG", swap)
-        }
-        let pct = controller.system.totalRAMGB > 0
-            ? Int((controller.system.usedRAMGB / controller.system.totalRAMGB * 100.0).rounded())
-            : 0
-        return "\(pct)%"
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: iconName)
-                .symbolRenderingMode(.hierarchical)
-            Text(labelText)
-                .monospacedDigit()
-        }
-    }
-}
-
 struct MenuBarView: View {
     @ObservedObject var controller: AppController
     @State private var showAllApps = false

@@ -2,7 +2,6 @@ import AppKit
 import Darwin
 import Foundation
 import MemNapCore
-import SwiftUI
 
 @main
 enum MemNapEntry {
@@ -13,7 +12,13 @@ enum MemNapEntry {
             let code = CLIHandler.run(args: args)
             Darwin.exit(code)
         }
-        MemNapApp.main()
+        let app = NSApplication.shared
+        let delegate = MemNapAppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) {
+            app.run()
+        }
     }
 }
 
@@ -26,6 +31,7 @@ final class MemNapAppDelegate: NSObject, NSApplicationDelegate {
         installSignalHandlers()
         MainActor.assumeIsolated {
             let controller = AppController.shared
+            StatusBarController.shared.start(controller: controller)
             PetWindowController.shared.syncVisibility(with: controller)
             // CRITICAL: Register global mouse monitor strictly AFTER NSApp finishes launching
             // (registering NSEvent.addGlobalMonitorForEvents before NSApplicationMain breaks mouse delivery on macOS!)
@@ -37,6 +43,7 @@ final class MemNapAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            StatusBarController.shared.stop()
             PetWindowController.shared.hide()
             AppController.shared.cleanupBeforeExit()
         }
@@ -65,20 +72,6 @@ final class MemNapAppDelegate: NSObject, NSApplicationDelegate {
         }
         termSrc.resume()
         self.sigTermSource = termSrc
-    }
-}
-
-struct MemNapApp: App {
-    @NSApplicationDelegateAdaptor(MemNapAppDelegate.self) private var appDelegate
-    @ObservedObject private var controller = AppController.shared
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuBarView(controller: controller)
-        } label: {
-            MenuBarLabelView(controller: controller)
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
